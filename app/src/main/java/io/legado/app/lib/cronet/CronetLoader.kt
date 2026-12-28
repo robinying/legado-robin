@@ -39,7 +39,7 @@ object CronetLoader : CronetEngine.Builder.LibraryLoader(), Cronet.LoaderInterfa
     private val soFile: File
     private val downloadFile: File
     private var cpuAbi: String? = null
-    private var md5: String
+    private var expectedDigest: String
     var download = false
 
     @Volatile
@@ -49,7 +49,7 @@ object CronetLoader : CronetEngine.Builder.LibraryLoader(), Cronet.LoaderInterfa
         soUrl = ("https://storage.googleapis.com/chromium-cronet/android/"
                 + soVersion + "/Release/cronet/libs/"
                 + getCpuAbi(appCtx) + "/" + soName)
-        md5 = getMd5(appCtx)
+        expectedDigest = getExpectedDigest(appCtx)
         val dir = appCtx.getDir("cronet", Context.MODE_PRIVATE)
         soFile = File(dir.toString() + "/" + getCpuAbi(appCtx), soName)
         downloadFile = File(appCtx.cacheDir.toString() + "/so_download", soName)
@@ -69,7 +69,7 @@ object CronetLoader : CronetEngine.Builder.LibraryLoader(), Cronet.LoaderInterfa
             }
         }
 
-        if (md5.length != 32 || !soFile.exists() || md5 != getFileMD5(soFile)) {
+        if (!isValidDigestFormat(expectedDigest) || !soFile.exists() || !verifyFileDigest(soFile, expectedDigest)) {
             cacheInstall = false
             return cacheInstall
         }
@@ -83,35 +83,48 @@ object CronetLoader : CronetEngine.Builder.LibraryLoader(), Cronet.LoaderInterfa
      */
     override fun preDownload() {
         Coroutine.async {
-            //md5 = getUrlMd5(md5Url)
-            if (soFile.exists() && md5 == getFileMD5(soFile)) {
+            if (soFile.exists() && verifyFileDigest(soFile, expectedDigest)) {
                 DebugLog.d(javaClass.simpleName, "So 库已存在")
             } else {
-                download(soUrl, md5, downloadFile, soFile)
+                download(soUrl, expectedDigest, downloadFile, soFile)
             }
             DebugLog.d(javaClass.simpleName, soName)
         }
     }
 
-    private fun getMd5(context: Context): String {
+    private fun getExpectedDigest(context: Context): String {
         val stringBuilder = StringBuilder()
         return try {
-            //获取assets资源管理器
             val assetManager = context.assets
-            //通过管理器打开文件并读取
-            val bf = BufferedReader(
+            BufferedReader(
                 InputStreamReader(
                     assetManager.open("cronet.json")
                 )
-            )
-            var line: String?
-            while (bf.readLine().also { line = it } != null) {
-                stringBuilder.append(line)
+            ).use { bf ->
+                var line: String?
+                while (bf.readLine().also { line = it } != null) {
+                    stringBuilder.append(line)
+                }
             }
-            JSONObject(stringBuilder.toString()).optString(getCpuAbi(context), "")
+            val json = JSONObject(stringBuilder.toString())
+            val abi = getCpuAbi(context) ?: return ""
+            // Prefer SHA-256 (`<abi>_sha256` or 64-hex value); fall back to legacy 32-hex MD5 entry
+            json.optString("${abi}_sha256", "").ifBlank { json.optString(abi, "") }
         } catch (e: java.lang.Exception) {
             return ""
         }
+    }
+
+    private fun isValidDigestFormat(digest: String): Boolean {
+        return (digest.length == 64 || digest.length == 32) &&
+            digest.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+    }
+
+    private fun verifyFileDigest(file: File, expected: String): Boolean {
+        if (!isValidDigestFormat(expected) || !file.isFile) return false
+        val algorithm = if (expected.length == 64) "SHA-256" else "MD5"
+        val actual = getFileDigest(file, algorithm) ?: return false
+        return actual.equals(expected, ignoreCase = true)
     }
 
     @SuppressLint("UnsafeDynamicallyLoadedCode")
@@ -133,34 +146,31 @@ object CronetLoader : CronetEngine.Builder.LibraryLoader(), Cronet.LoaderInterfa
             //如果找不到，则从远程下载
             //删除历史文件
             deleteHistoryFile(soFile.parentFile!!, soFile)
-            //md5 = getUrlMd5(md5Url)
-            DebugLog.d(javaClass.simpleName, "soMD5:$md5")
-            if (md5.length != 32 || soUrl.isEmpty()) {
-                //如果md5或下载的url为空，则调用系统行为进行加载
+            DebugLog.d(javaClass.simpleName, "soDigest:$expectedDigest")
+            if (!isValidDigestFormat(expectedDigest) || soUrl.isEmpty()) {
+                //如果校验摘要或下载的url为空，则调用系统行为进行加载
                 System.loadLibrary(libName)
                 return
             }
             if (!soFile.exists() || !soFile.isFile) {
                 soFile.delete()
-                download(soUrl, md5, downloadFile, soFile)
+                download(soUrl, expectedDigest, downloadFile, soFile)
                 //如果文件不存在或不是文件，则调用系统行为进行加载
                 System.loadLibrary(libName)
                 return
             }
             if (soFile.exists()) {
-                //如果文件存在，则校验md5值
-                val fileMD5 = getFileMD5(soFile)
-                if (fileMD5 != null && fileMD5.equals(md5, ignoreCase = true)) {
-                    //md5值一样，则加载
+                //如果文件存在，则校验摘要值
+                if (verifyFileDigest(soFile, expectedDigest)) {
                     System.load(soFile.absolutePath)
                     DebugLog.d(javaClass.simpleName, "load from:$soFile")
                     return
                 }
-                //md5不一样则删除
+                //校验失败则删除
                 soFile.delete()
             }
             //不存在则下载
-            download(soUrl, md5, downloadFile, soFile)
+            download(soUrl, expectedDigest, downloadFile, soFile)
             //使用系统加载方法
             System.loadLibrary(libName)
         } finally {
@@ -216,6 +226,8 @@ object CronetLoader : CronetEngine.Builder.LibraryLoader(), Cronet.LoaderInterfa
         var outputStream: OutputStream? = null
         try {
             val connection = URL(url).openConnection() as HttpURLConnection
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 30_000
             inputStream = connection.inputStream
             if (destFile.exists()) {
                 return true
@@ -261,7 +273,7 @@ object CronetLoader : CronetEngine.Builder.LibraryLoader(), Cronet.LoaderInterfa
     @Synchronized
     private fun download(
         url: String,
-        md5: String?,
+        expected: String?,
         downloadTempFile: File,
         destSuccessFile: File
     ) {
@@ -271,25 +283,25 @@ object CronetLoader : CronetEngine.Builder.LibraryLoader(), Cronet.LoaderInterfa
         download = true
 
         Coroutine.async {
-            val result = downloadFileIfNotExist(url, downloadTempFile)
-            DebugLog.d(javaClass.simpleName, "download result:$result")
-            //文件md5再次校验
-            val fileMD5 = getFileMD5(downloadTempFile)
-            if (md5 != null && !md5.equals(fileMD5, ignoreCase = true)) {
-                val delete = downloadTempFile.delete()
-                if (!delete) {
-                    downloadTempFile.deleteOnExit()
+            try {
+                val result = downloadFileIfNotExist(url, downloadTempFile)
+                DebugLog.d(javaClass.simpleName, "download result:$result")
+                if (!result || expected == null || !verifyFileDigest(downloadTempFile, expected)) {
+                    val delete = downloadTempFile.delete()
+                    if (!delete) {
+                        downloadTempFile.deleteOnExit()
+                    }
+                    return@async
                 }
+                DebugLog.d(javaClass.simpleName, "download success, copy to $destSuccessFile")
+                copyFile(downloadTempFile, destSuccessFile)
+                cacheInstall = false
+                val parentFile = downloadTempFile.parentFile
+                @Suppress("SameParameterValue")
+                (deleteHistoryFile(parentFile!!, null))
+            } finally {
                 download = false
-                return@async
             }
-            DebugLog.d(javaClass.simpleName, "download success, copy to $destSuccessFile")
-            //下载成功拷贝文件
-            copyFile(downloadTempFile, destSuccessFile)
-            cacheInstall = false
-            val parentFile = downloadTempFile.parentFile
-            @Suppress("SameParameterValue")
-            (deleteHistoryFile(parentFile!!, null))
         }
     }
 
@@ -343,19 +355,20 @@ object CronetLoader : CronetEngine.Builder.LibraryLoader(), Cronet.LoaderInterfa
     }
 
     /**
-     * 获得文件md5
+     * 计算文件摘要（SHA-256 优先，兼容旧版 MD5）
      */
-    private fun getFileMD5(file: File): String? {
+    private fun getFileDigest(file: File, algorithm: String): String? {
         var fileInputStream: FileInputStream? = null
         try {
             fileInputStream = FileInputStream(file)
-            val md5 = MessageDigest.getInstance("MD5")
-            val buffer = ByteArray(1024)
+            val digest = MessageDigest.getInstance(algorithm)
+            val buffer = ByteArray(8192)
             var numRead: Int
             while (fileInputStream.read(buffer).also { numRead = it } > 0) {
-                md5.update(buffer, 0, numRead)
+                digest.update(buffer, 0, numRead)
             }
-            return String.format("%032x", BigInteger(1, md5.digest())).lowercase()
+            val hexWidth = if (algorithm == "SHA-256") 64 else 32
+            return String.format("%0${hexWidth}x", BigInteger(1, digest.digest())).lowercase()
         } catch (e: Exception) {
             e.printOnDebug()
         } catch (e: OutOfMemoryError) {

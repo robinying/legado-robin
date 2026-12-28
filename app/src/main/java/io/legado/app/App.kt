@@ -381,6 +381,9 @@ class App : Application(), SingletonImageLoader.Factory {
     private fun initRhino() {
         @Suppress("UNUSED_EXPRESSION")
         RhinoScriptEngine
+        com.script.rhino.RhinoClassShutter.connectUrlValidator = { url ->
+            io.legado.app.help.http.NetworkSafety.requirePublicHttpUrl(url)
+        }
         RhinoWrapFactory.register(BookSource::class.java, NativeBaseSource.factory)
         RhinoWrapFactory.register(RssSource::class.java, NativeBaseSource.factory)
         RhinoWrapFactory.register(HttpTTS::class.java, NativeBaseSource.factory)

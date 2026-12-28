@@ -114,13 +114,14 @@ class WebService : BaseService() {
         networkChangedListener.onNetworkChanged = {
             val addressList = NetworkUtils.getLocalIPAddress()
             notificationList.clear()
+            val tokenSuffix = ktorServer?.sessionToken?.let { "/?token=$it" }.orEmpty()
             if (addressList.any()) {
                 notificationList.addAll(addressList.map { address ->
                     getString(
                         R.string.http_ip,
                         address.hostAddress,
                         getPort()
-                    )
+                    ) + tokenSuffix
                 })
                 hostAddress = notificationList.first()
             } else {
@@ -183,13 +184,14 @@ class WebService : BaseService() {
             try {
                 ktorServer?.start()
                 ktorServer?.startWebSocket(port + 1)
+                val tokenSuffix = ktorServer?.sessionToken?.let { "/?token=$it" }.orEmpty()
                 notificationList.clear()
                 notificationList.addAll(addressList.map { address ->
                     getString(
                         R.string.http_ip,
                         address.hostAddress,
                         getPort()
-                    )
+                    ) + tokenSuffix
                 })
                 hostAddress = notificationList.first()
                 isRun = true

@@ -2028,6 +2028,8 @@ private fun createBookInfoWebIntroWebView(context: Context, bookSource: BookSour
         settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
             loadsImagesAutomatically = true
             blockNetworkImage = false
             mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
@@ -2044,7 +2046,7 @@ private fun createBookInfoWebIntroWebView(context: Context, bookSource: BookSour
         bookSource?.let { source ->
             addJavascriptInterface(source as BaseSource, WebJsExtensions.nameSource)
             addJavascriptInterface(
-                WebJsExtensions(source, null, this),
+                WebJsExtensions(source, null, this, allowPrivilegedBridge = false),
                 WebJsExtensions.nameJava
             )
         }

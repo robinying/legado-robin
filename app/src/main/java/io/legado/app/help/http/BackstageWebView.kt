@@ -139,6 +139,8 @@ class BackstageWebView(
         val settings = webView.settings
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
         settings.blockNetworkImage = true
         settings.userAgentString = headerMap?.get(AppConst.UA_NAME) ?: cacheSettingsGateway.currentSettings.userAgent
         settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
@@ -190,6 +192,10 @@ class BackstageWebView(
             view: WebView,
             request: WebResourceRequest
         ): Boolean {
+            if (isRule) {
+                // 当 @webJs 规则桥接已注入时，禁止页面跳转到外部 URL 避免第三方脚本接触桥接接口
+                return true
+            }
             isRedirect = isRedirect || if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 request.isRedirect
             } else {

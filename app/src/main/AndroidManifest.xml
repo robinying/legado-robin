@@ -33,7 +33,7 @@
 
     <application
         android:name=".App"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="${app_name}"
         android:networkSecurityConfig="@xml/network_security_config"
@@ -480,8 +480,7 @@
             android:name=".api.ReaderProvider"
             android:authorities="${applicationId}.readerProvider"
             android:enabled="true"
-            android:exported="true"
-            tools:ignore="ExportedContentProvider" />
+            android:exported="false" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileProvider"

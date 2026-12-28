@@ -3,7 +3,7 @@ package com.script.rhino
 import org.mozilla.javascript.NativeJavaClass
 import org.mozilla.javascript.Scriptable
 
-class ProtectedNativeJavaClass(
+open class ProtectedNativeJavaClass(
     scope: Scriptable,
     javaClass: Class<*>,
     private val protectedName: Set<String> = emptySet()

@@ -57,11 +57,19 @@ class ReaderProvider : ContentProvider() {
         return false
     }
 
+    private fun enforceSelfCaller() {
+        val pkg = context?.packageName
+        if (pkg.isNullOrBlank() || callingPackage != pkg) {
+            throw SecurityException("External access to ReaderProvider is disabled")
+        }
+    }
+
     override fun delete(
         uri: Uri,
         selection: String?,
         selectionArgs: Array<String>?
     ): Int {
+        enforceSelfCaller()
         if (sMatcher.match(uri) < 0) return -1
         when (RequestCode.entries[sMatcher.match(uri)]) {
             RequestCode.DeleteBookSources -> BookSourceController.deleteSources(selection)
@@ -76,6 +84,7 @@ class ReaderProvider : ContentProvider() {
     override fun getType(uri: Uri) = throw UnsupportedOperationException("Not yet implemented")
 
     override fun insert(uri: Uri, values: ContentValues?): Uri? {
+        enforceSelfCaller()
         if (sMatcher.match(uri) < 0) return null
         runBlocking {
             when (RequestCode.entries[sMatcher.match(uri)]) {
@@ -115,6 +124,7 @@ class ReaderProvider : ContentProvider() {
         uri: Uri, projection: Array<String>?, selection: String?,
         selectionArgs: Array<String>?, sortOrder: String?
     ): Cursor? {
+        enforceSelfCaller()
         val map: MutableMap<String, ArrayList<String>> = HashMap()
         uri.getQueryParameter("url")?.let {
             map["url"] = arrayListOf(it)

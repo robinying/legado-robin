@@ -377,10 +377,14 @@ class AnalyzeUrl(
      * 执行JS
      */
     fun evalJS(jsStr: String, result: Any? = null): Any? {
+        val scopedCookie = io.legado.app.help.http.ScopedCookieStore(source).apply {
+            recordVisitedUrl(baseUrl)
+            recordVisitedUrl(url)
+        }
         val bindings = buildScriptBindings { bindings ->
             bindings["java"] = this
             bindings["baseUrl"] = baseUrl
-            bindings["cookie"] = CookieStore
+            bindings["cookie"] = scopedCookie
             bindings["cache"] = CacheManager
             bindings["page"] = page
             bindings["key"] = key
@@ -676,7 +680,12 @@ class AnalyzeUrl(
         getByteArrayIfDataUri()?.let {
             return it
         }
-        return getResponseAwait().body.bytes()
+        return getResponseAwait().use { response ->
+            io.legado.app.help.http.NetworkSafety.readBytesLimited(
+                response.body,
+                io.legado.app.help.http.NetworkSafety.MAX_BINARY_RESPONSE_BYTES
+            )
+        }
     }
 
     fun getByteArray(): ByteArray {

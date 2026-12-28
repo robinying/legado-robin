@@ -256,7 +256,9 @@ internal fun TranslationSettings.toPrefMap(): Map<String, Any?> = mapOf(
 internal fun Preferences.toBackupSettings(): BackupSettings = BackupSettings(
     webDavUrl = compatDsString(PreferKey.webDavUrl).orEmpty(),
     webDavAccount = compatDsString(PreferKey.webDavAccount).orEmpty(),
-    webDavPassword = compatDsString(PreferKey.webDavPassword).orEmpty(),
+    webDavPassword = io.legado.app.data.security.SecretCredentialCipher.shared.decrypt(
+        compatDsString(PreferKey.webDavPassword).orEmpty()
+    ),
     webDavDir = compatDsString(PreferKey.webDavDir) ?: "legado",
     webDavDeviceName = compatDsString(PreferKey.webDavDeviceName).orEmpty(),
     syncBookProgress = compatDsBoolean(PreferKey.syncBookProgress) ?: true,
@@ -270,7 +272,7 @@ internal fun Preferences.toBackupSettings(): BackupSettings = BackupSettings(
 internal fun BackupSettings.toPrefMap(): Map<String, Any?> = mapOf(
     PreferKey.webDavUrl to webDavUrl,
     PreferKey.webDavAccount to webDavAccount,
-    PreferKey.webDavPassword to webDavPassword,
+    PreferKey.webDavPassword to io.legado.app.data.security.SecretCredentialCipher.shared.encrypt(webDavPassword),
     PreferKey.webDavDir to webDavDir,
     PreferKey.webDavDeviceName to webDavDeviceName,
     PreferKey.syncBookProgress to syncBookProgress,

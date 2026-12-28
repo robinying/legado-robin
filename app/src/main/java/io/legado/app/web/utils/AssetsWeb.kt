@@ -17,7 +17,13 @@ class AssetsWeb(rootPath: String) {
     }
 
     fun getInputStream(path: String): InputStream? {
+        if (path.contains("..") || path.contains("\\")) {
+            return null
+        }
         val path1 = (rootPath + "/" + path).replace("/+".toRegex(), "/").trimStart('/')
+        if (!path1.startsWith("$rootPath/")) {
+            return null
+        }
         return try {
             assetManager.open(path1)
         } catch (e: Exception) {

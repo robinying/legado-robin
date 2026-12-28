@@ -335,7 +335,8 @@ object Backup {
                 && BackupConfig.keyIsNotIgnore(key, true)
             ) {
                 val finalValue = if (key == PreferKey.webDavPassword) {
-                    aes.runCatching { encryptBase64(value.toString()) }.getOrDefault(value.toString())
+                    val plain = io.legado.app.data.security.SecretCredentialCipher.shared.decrypt(value.toString())
+                    aes.runCatching { encryptBase64(plain) }.getOrDefault(plain)
                 } else value
 
                 when (finalValue) {

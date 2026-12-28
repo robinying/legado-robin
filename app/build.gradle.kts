@@ -423,9 +423,9 @@ dependencies {
 // Central 限流（HTTP 429）时，整套 Robolectric 用例会以 `Failed to fetch maven artifact` 失败，
 // 与编译无关（2026-12-08 的 Verify 就是这样红的）。默认改走 Google 的 Maven Central 镜像，
 // 产物坐标一致、本地 ~/.m2 已缓存时不触网；需要换源时用 -ProbolectricRepoUrl / -ProbolectricRepoId 覆盖。
-val robolectricRepoUrl = providers.gradleProperty("probolectricRepoUrl").orNull
+val robolectricRepoUrl = providers.gradleProperty("robolectricRepoUrl").orNull
     ?: "https://maven-central.storage-download.googleapis.com/maven2"
-val robolectricRepoId = providers.gradleProperty("probolectricRepoId").orNull ?: "central"
+val robolectricRepoId = providers.gradleProperty("robolectricRepoId").orNull ?: "central"
 
 tasks.withType<Test>().configureEach {
     forkEvery = 1

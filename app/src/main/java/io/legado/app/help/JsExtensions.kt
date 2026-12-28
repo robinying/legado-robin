@@ -24,6 +24,8 @@ import io.legado.app.help.crypto.toHexString
 import io.legado.app.help.http.BackstageWebView
 import io.legado.app.help.http.CookieManager.cookieJarHeader
 import io.legado.app.help.http.CookieStore
+import io.legado.app.help.http.NetworkSafety
+import io.legado.app.help.http.ScopedCookieStore
 import io.legado.app.help.http.SSLHelper
 import io.legado.app.help.http.StrResponse
 import io.legado.app.help.source.SourceVerificationHelp
@@ -122,7 +124,9 @@ interface JsExtensions : JsEncodeUtils {
             coroutineContext = context
         )
         return kotlin.runCatching {
-            analyzeUrl.getStrResponse().body
+            val ctx = rhinoContextOrNull
+            if (ctx != null) ctx.pauseTimeout { analyzeUrl.getStrResponse().body }
+            else analyzeUrl.getStrResponse().body
         }.onFailure {
             rhinoContextOrNull?.ensureActive()
             AppLog.put("ajax(${urlStr}) error\n${it.localizedMessage}", it)
@@ -138,16 +142,20 @@ interface JsExtensions : JsEncodeUtils {
         return ajaxAll(urlList, false)
     }
     fun ajaxAll(urlList: Array<String>, skipRateLimit: Boolean): Array<StrResponse> {
-        return runBlocking(context) {
-            urlList.asFlow().mapAsync(cacheGateway.currentSettings.threadCount) { url ->
-                val analyzeUrl = AnalyzeUrl(
-                    url,
-                    source = getSource(),
-                    coroutineContext = coroutineContext
-                )
-                analyzeUrl.getStrResponseAwait(skipRateLimit = skipRateLimit)
-            }.flowOn(IO).toList().toTypedArray()
+        val ctx = rhinoContextOrNull
+        val block = {
+            runBlocking(context) {
+                urlList.asFlow().mapAsync(cacheGateway.currentSettings.threadCount) { url ->
+                    val analyzeUrl = AnalyzeUrl(
+                        url,
+                        source = getSource(),
+                        coroutineContext = coroutineContext
+                    )
+                    analyzeUrl.getStrResponseAwait(skipRateLimit = skipRateLimit)
+                }.flowOn(IO).toList().toTypedArray()
+            }
         }
+        return if (ctx != null) ctx.pauseTimeout(block) else block()
     }
 
     /**
@@ -161,17 +169,21 @@ interface JsExtensions : JsEncodeUtils {
         timeout: Int,
         skipRateLimit: Boolean
     ): Array<StrResponse> {
-        return runBlocking(context) {
-            urlList.asFlow().mapAsync(cacheGateway.currentSettings.threadCount) { url ->
-                val analyzeUrl = AnalyzeUrl(
-                    url,
-                    source = getSource(),
-                    coroutineContext = coroutineContext,
-                    callTimeout = timeout.toLong()
-                )
-                analyzeUrl.getStrResponseAwait(isTest = true, skipRateLimit = skipRateLimit)
-            }.flowOn(IO).toList().toTypedArray()
+        val ctx = rhinoContextOrNull
+        val block = {
+            runBlocking(context) {
+                urlList.asFlow().mapAsync(cacheGateway.currentSettings.threadCount) { url ->
+                    val analyzeUrl = AnalyzeUrl(
+                        url,
+                        source = getSource(),
+                        coroutineContext = coroutineContext,
+                        callTimeout = timeout.toLong()
+                    )
+                    analyzeUrl.getStrResponseAwait(isTest = true, skipRateLimit = skipRateLimit)
+                }.flowOn(IO).toList().toTypedArray()
+            }
         }
+        return if (ctx != null) ctx.pauseTimeout(block) else block()
     }
 
 
@@ -185,7 +197,9 @@ interface JsExtensions : JsEncodeUtils {
             coroutineContext = context
         )
         return kotlin.runCatching {
-            analyzeUrl.getStrResponse()
+            val ctx = rhinoContextOrNull
+            if (ctx != null) ctx.pauseTimeout { analyzeUrl.getStrResponse() }
+            else analyzeUrl.getStrResponse()
         }.onFailure {
             rhinoContextOrNull?.ensureActive()
             AppLog.put("connect(${urlStr}) error\n${it.localizedMessage}", it)
@@ -208,7 +222,9 @@ interface JsExtensions : JsEncodeUtils {
             coroutineContext = context
         )
         return kotlin.runCatching {
-            analyzeUrl.getStrResponse()
+            val ctx = rhinoContextOrNull
+            if (ctx != null) ctx.pauseTimeout { analyzeUrl.getStrResponse() }
+            else analyzeUrl.getStrResponse()
         }.onFailure {
             rhinoContextOrNull?.ensureActive()
             AppLog.put("connect($urlStr,$header) error\n${it.localizedMessage}", it)
@@ -233,15 +249,19 @@ interface JsExtensions : JsEncodeUtils {
         if (isMainThread) {
             error("webView must be called on a background thread")
         }
-        return runBlocking(context) {
-            BackstageWebView(
-                url = url,
-                html = html,
-                javaScript = js,
-                headerMap = getSource()?.getHeaderMap(cacheGateway.currentSettings.userAgent, true),
-                tag = getSource()?.getKey()
-            ).getStrResponse().body
+        val ctx = rhinoContextOrNull
+        val block = {
+            runBlocking(context) {
+                BackstageWebView(
+                    url = url,
+                    html = html,
+                    javaScript = js,
+                    headerMap = getSource()?.getHeaderMap(cacheGateway.currentSettings.userAgent, true),
+                    tag = getSource()?.getKey()
+                ).getStrResponse().body
+            }
         }
+        return if (ctx != null) ctx.pauseTimeout(block) else block()
     }
 
     fun webViewGetSource(html: String?, url: String?, js: String?, sourceRegex: String): String? {
@@ -272,17 +292,21 @@ interface JsExtensions : JsEncodeUtils {
         if (isMainThread) {
             error("webViewGetSource must be called on a background thread")
         }
-        return runBlocking(context) {
-            BackstageWebView(
-                url = url,
-                html = html,
-                javaScript = js,
-                headerMap = getSource()?.getHeaderMap(cacheGateway.currentSettings.userAgent, true),
-                tag = getSource()?.getKey(),
-                sourceRegex = sourceRegex,
-                delayTime = delayTime
-            ).getStrResponse().body
+        val ctx = rhinoContextOrNull
+        val block = {
+            runBlocking(context) {
+                BackstageWebView(
+                    url = url,
+                    html = html,
+                    javaScript = js,
+                    headerMap = getSource()?.getHeaderMap(cacheGateway.currentSettings.userAgent, true),
+                    tag = getSource()?.getKey(),
+                    sourceRegex = sourceRegex,
+                    delayTime = delayTime
+                ).getStrResponse().body
+            }
         }
+        return if (ctx != null) ctx.pauseTimeout(block) else block()
     }
 
     fun webViewGetOverrideUrl(
@@ -318,17 +342,21 @@ interface JsExtensions : JsEncodeUtils {
         if (isMainThread) {
             error("webViewGetOverrideUrl must be called on a background thread")
         }
-        return runBlocking(context) {
-            BackstageWebView(
-                url = url,
-                html = html,
-                javaScript = js,
-                headerMap = getSource()?.getHeaderMap(cacheGateway.currentSettings.userAgent, true),
-                tag = getSource()?.getKey(),
-                overrideUrlRegex = overrideUrlRegex,
-                delayTime = delayTime
-            ).getStrResponse().body
+        val ctx = rhinoContextOrNull
+        val block = {
+            runBlocking(context) {
+                BackstageWebView(
+                    url = url,
+                    html = html,
+                    javaScript = js,
+                    headerMap = getSource()?.getHeaderMap(cacheGateway.currentSettings.userAgent, true),
+                    tag = getSource()?.getKey(),
+                    overrideUrlRegex = overrideUrlRegex,
+                    delayTime = delayTime
+                ).getStrResponse().body
+            }
         }
+        return if (ctx != null) ctx.pauseTimeout(block) else block()
     }
 
     /**
@@ -363,9 +391,11 @@ interface JsExtensions : JsEncodeUtils {
         html: String?
     ): StrResponse {
         rhinoContext.ensureActive()
-        val pair = SourceVerificationHelp.getVerificationResult(
-            getSource(), url, title, true, refetchAfterSuccess, html
-        )
+        val pair = rhinoContext.pauseTimeout {
+            SourceVerificationHelp.getVerificationResult(
+                getSource(), url, title, true, refetchAfterSuccess, html
+            )
+        }
         val (url2, body) = pair
         return StrResponse(url2.ifEmpty { url }, body)
     }
@@ -375,7 +405,9 @@ interface JsExtensions : JsEncodeUtils {
      */
     fun getVerificationCode(imageUrl: String): String {
         rhinoContext.ensureActive()
-        return SourceVerificationHelp.getVerificationResult(getSource(), imageUrl, "", false).second
+        return rhinoContext.pauseTimeout {
+            SourceVerificationHelp.getVerificationResult(getSource(), imageUrl, "", false).second
+        }
     }
 
     /**
@@ -432,10 +464,11 @@ interface JsExtensions : JsEncodeUtils {
 
     @JavascriptInterface
     fun getCookie(tag: String, key: String?): String {
+        val scoped = ScopedCookieStore(getSource())
         return if (key != null) {
-            CookieStore.getKey(tag, key)
+            scoped.getKey(tag, key)
         } else {
-            CookieStore.getCookie(tag)
+            scoped.getCookie(tag)
         }
     }
 
@@ -448,25 +481,30 @@ interface JsExtensions : JsEncodeUtils {
     fun downloadFile(url: String): String {
         rhinoContextOrNull?.ensureActive()
         val analyzeUrl = AnalyzeUrl(url, source = getSource(), coroutineContext = context)
-        val type = analyzeUrl.type ?: UrlUtil.getSuffix(url)
-        val path = FileUtils.getPath(
-            File(FileUtils.getCachePath()),
-            "${MD5Utils.md5Encode16(url)}.${type}"
-        )
-        val file = File(path)
+        val rawType = analyzeUrl.type ?: UrlUtil.getSuffix(url)
+        val type = rawType.takeIf { it.matches(Regex("^[a-zA-Z0-9]{1,12}$")) } ?: "tmp"
+        val cacheRoot = File(FileUtils.getCachePath()).canonicalFile
+        val file = File(cacheRoot, "${MD5Utils.md5Encode16(url)}.${type}").canonicalFile
+        if (!file.toPath().startsWith(cacheRoot.toPath())) {
+            throw SecurityException("非法路径")
+        }
         file.delete()
-        analyzeUrl.getInputStream().use { iStream ->
-            file.createFileReplace()
-            try {
-                file.outputStream().buffered().use { oStream ->
-                    iStream.copyTo(oStream)
+        val ctx = rhinoContextOrNull
+        val doDownload = {
+            analyzeUrl.getInputStream().use { iStream ->
+                file.createFileReplace()
+                try {
+                    file.outputStream().buffered().use { oStream ->
+                        iStream.copyTo(oStream)
+                    }
+                } catch (e: Throwable) {
+                    file.delete()
+                    throw e
                 }
-            } catch (e: Throwable) {
-                file.delete()
-                throw e
             }
         }
-        return path.substring(FileUtils.getCachePath().length)
+        if (ctx != null) ctx.pauseTimeout(doDownload) else doDownload()
+        return file.absolutePath.substring(cacheRoot.absolutePath.length)
     }
 
 
@@ -483,20 +521,22 @@ interface JsExtensions : JsEncodeUtils {
     @JavascriptInterface
     fun downloadFile(content: String, url: String): String {
         rhinoContextOrNull?.ensureActive()
-        val type = AnalyzeUrl(url, source = getSource(), coroutineContext = context).type
+        val rawType = AnalyzeUrl(url, source = getSource(), coroutineContext = context).type
             ?: return ""
-        val path = FileUtils.getPath(
-            FileUtils.createFolderIfNotExist(FileUtils.getCachePath()),
-            "${MD5Utils.md5Encode16(url)}.${type}"
-        )
-        val file = File(path)
+        val type = rawType.takeIf { it.matches(Regex("^[a-zA-Z0-9]{1,12}$")) }
+            ?: throw SecurityException("非法文件类型")
+        val cacheRoot = FileUtils.createFolderIfNotExist(FileUtils.getCachePath()).canonicalFile
+        val file = File(cacheRoot, "${MD5Utils.md5Encode16(url)}.${type}").canonicalFile
+        if (!file.toPath().startsWith(cacheRoot.toPath())) {
+            throw SecurityException("非法路径")
+        }
         file.createFileReplace()
         content.hexToByteArray().let {
             if (it.isNotEmpty()) {
                 file.writeBytes(it)
             }
         }
-        return path.substring(FileUtils.getCachePath().length)
+        return file.absolutePath.substring(cacheRoot.absolutePath.length)
     }
 
     /**
@@ -507,22 +547,25 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     fun get(urlStr: String, headers: Map<String, String>, timeout: Int?): Connection.Response {
+        NetworkSafety.requirePublicHttpUrl(urlStr)
         val requestHeaders = if (getSource()?.enabledCookieJar == true) {
             headers.toMutableMap().apply { put(cookieJarHeader, "1") }
         } else headers
         val rateLimiter = ConcurrentRateLimiter(getSource())
-        val response = rateLimiter.withLimitBlocking {
-            rhinoContextOrNull?.ensureActive()
-            Jsoup.connect(urlStr)
-                .sslSocketFactory(SSLHelper.unsafeSSLSocketFactory)
-                .timeout(timeout ?: 30000)
-                .ignoreContentType(true)
-                .followRedirects(false)
-                .headers(requestHeaders)
-                .method(Connection.Method.GET)
-                .execute()
+        val exec = {
+            rateLimiter.withLimitBlocking {
+                rhinoContextOrNull?.ensureActive()
+                Jsoup.connect(urlStr)
+                    .sslSocketFactory(SSLHelper.unsafeSSLSocketFactory)
+                    .timeout(timeout ?: 30000)
+                    .ignoreContentType(true)
+                    .followRedirects(false)
+                    .headers(requestHeaders)
+                    .method(Connection.Method.GET)
+                    .execute()
+            }
         }
-        return response
+        return rhinoContextOrNull?.pauseTimeout(exec) ?: exec()
     }
 
     /**
@@ -533,22 +576,25 @@ interface JsExtensions : JsEncodeUtils {
     }
 
     fun head(urlStr: String, headers: Map<String, String>, timeout: Int?): Connection.Response {
+        NetworkSafety.requirePublicHttpUrl(urlStr)
         val requestHeaders = if (getSource()?.enabledCookieJar == true) {
             headers.toMutableMap().apply { put(cookieJarHeader, "1") }
         } else headers
         val rateLimiter = ConcurrentRateLimiter(getSource())
-        val response = rateLimiter.withLimitBlocking {
-            rhinoContextOrNull?.ensureActive()
-            Jsoup.connect(urlStr)
-                .sslSocketFactory(SSLHelper.unsafeSSLSocketFactory)
-                .timeout(timeout ?: 30000)
-                .ignoreContentType(true)
-                .followRedirects(false)
-                .headers(requestHeaders)
-                .method(Connection.Method.HEAD)
-                .execute()
+        val exec = {
+            rateLimiter.withLimitBlocking {
+                rhinoContextOrNull?.ensureActive()
+                Jsoup.connect(urlStr)
+                    .sslSocketFactory(SSLHelper.unsafeSSLSocketFactory)
+                    .timeout(timeout ?: 30000)
+                    .ignoreContentType(true)
+                    .followRedirects(false)
+                    .headers(requestHeaders)
+                    .method(Connection.Method.HEAD)
+                    .execute()
+            }
         }
-        return response
+        return rhinoContextOrNull?.pauseTimeout(exec) ?: exec()
     }
 
     /**
@@ -564,23 +610,26 @@ interface JsExtensions : JsEncodeUtils {
         headers: Map<String, String>,
         timeout: Int?
     ): Connection.Response {
+        NetworkSafety.requirePublicHttpUrl(urlStr)
         val requestHeaders = if (getSource()?.enabledCookieJar == true) {
             headers.toMutableMap().apply { put(cookieJarHeader, "1") }
         } else headers
         val rateLimiter = ConcurrentRateLimiter(getSource())
-        val response = rateLimiter.withLimitBlocking {
-            rhinoContextOrNull?.ensureActive()
-            Jsoup.connect(urlStr)
-                .sslSocketFactory(SSLHelper.unsafeSSLSocketFactory)
-                .timeout(timeout ?: 30000)
-                .ignoreContentType(true)
-                .followRedirects(false)
-                .requestBody(body)
-                .headers(requestHeaders)
-                .method(Connection.Method.POST)
-                .execute()
+        val exec = {
+            rateLimiter.withLimitBlocking {
+                rhinoContextOrNull?.ensureActive()
+                Jsoup.connect(urlStr)
+                    .sslSocketFactory(SSLHelper.unsafeSSLSocketFactory)
+                    .timeout(timeout ?: 30000)
+                    .ignoreContentType(true)
+                    .followRedirects(false)
+                    .requestBody(body)
+                    .headers(requestHeaders)
+                    .method(Connection.Method.POST)
+                    .execute()
+            }
         }
-        return response
+        return rhinoContextOrNull?.pauseTimeout(exec) ?: exec()
     }
 
     /* Str转ByteArray */
@@ -726,15 +775,15 @@ interface JsExtensions : JsEncodeUtils {
      * @return File
      */
     fun getFile(path: String): File {
-        val cachePath = appCtx.externalCache.absolutePath
+        val cacheDir = appCtx.externalCache.canonicalFile
+        val cachePath = cacheDir.absolutePath
         val aPath = if (path.startsWith(File.separator)) {
             cachePath + path
         } else {
             cachePath + File.separator + path
         }
-        val file = File(aPath)
-        val safePath = appCtx.externalCache.parent!!
-        if (!file.canonicalPath.startsWith(safePath)) {
+        val file = File(aPath).canonicalFile
+        if (!file.toPath().startsWith(cacheDir.toPath())) {
             throw SecurityException("非法路径")
         }
         return file
@@ -915,13 +964,22 @@ interface JsExtensions : JsEncodeUtils {
         }
         val bos = ByteArrayOutputStream()
         ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
-            var entry: ZipEntry
+            var entry: ZipEntry?
+            val buffer = ByteArray(8192)
             while (zis.nextEntry.also { entry = it } != null) {
-                if (entry.name.equals(path)) {
-                    zis.use { it.copyTo(bos) }
+                if (entry!!.name == path) {
+                    var total = 0L
+                    while (true) {
+                        val read = zis.read(buffer)
+                        if (read == -1) break
+                        total += read
+                        if (total > NetworkSafety.MAX_BINARY_RESPONSE_BYTES) {
+                            throw SecurityException("压缩条目解压超过安全上限")
+                        }
+                        bos.write(buffer, 0, read)
+                    }
                     return bos.toByteArray()
                 }
-                entry = zis.nextEntry
             }
         }
 
@@ -1156,7 +1214,10 @@ interface JsExtensions : JsEncodeUtils {
 
     @JavascriptInterface
     fun androidId(): String {
-        return AppConst.androidId
+        val scopeKey = getSource()?.getKey().orEmpty().ifBlank { getTag().orEmpty() }
+        return digest("SHA-256", "${AppConst.androidId}:$scopeKey:legado-source-id".toByteArray())
+            .toHexString()
+            .take(16)
     }
 
     @JavascriptInterface
@@ -1169,12 +1230,6 @@ interface JsExtensions : JsEncodeUtils {
     fun openUrl(url: String, mimeType: String? = null) {
         require(url.length < 64 * 1024) { "openUrl parameter url too long" }
         rhinoContextOrNull?.ensureActive()
-        if (url.startsWith("legado://") || url.startsWith("yuedu://")) {
-            appCtx.startActivity<OnLineImportActivity> {
-                data = url.toUri()
-            }
-            return
-        }
         val source = getSource() ?: throw NoStackTraceException("openUrl source cannot be null")
         appCtx.startActivity<OpenUrlConfirmActivity> {
             putExtra("uri", url)

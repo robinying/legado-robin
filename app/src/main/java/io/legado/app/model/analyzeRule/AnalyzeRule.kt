@@ -20,6 +20,7 @@ import io.legado.app.help.CacheManager
 import io.legado.app.help.JsExtensions
 import io.legado.app.help.http.BackstageWebView
 import io.legado.app.help.http.CookieStore
+import io.legado.app.help.http.ScopedCookieStore
 import io.legado.app.help.source.getShareScope
 import io.legado.app.model.Debug
 import io.legado.app.model.webBook.WebBook
@@ -80,6 +81,7 @@ class AnalyzeRule(
     private val stringRuleCache = hashMapOf<String, List<SourceRule>>()
     private val regexCache = hashMapOf<String, Regex?>()
     private val cacheSettingsGateway get() = GlobalContext.get().get<DownloadCacheSettingsGateway>()
+    private val scopedCookieStore by lazy { ScopedCookieStore(source) }
     private var topScopeRef: WeakReference<Scriptable>? = null
     private var evalJSCallCount = 0
 
@@ -111,6 +113,7 @@ class AnalyzeRule(
     fun setBaseUrl(baseUrl: String?): AnalyzeRule {
         baseUrl?.let {
             this.baseUrl = baseUrl
+            scopedCookieStore.recordVisitedUrl(baseUrl)
         }
         return this
     }
@@ -121,6 +124,7 @@ class AnalyzeRule(
         }
         try {
             redirectUrl = URL(url)
+            scopedCookieStore.recordVisitedUrl(url)
         } catch (e: Exception) {
             log("URL($url) error\n${e.localizedMessage}")
         }
@@ -831,7 +835,7 @@ class AnalyzeRule(
     fun evalJS(jsStr: String, result: Any? = null): Any? {
         val bindings = buildScriptBindings { bindings ->
             bindings["java"] = this
-            bindings["cookie"] = CookieStore
+            bindings["cookie"] = scopedCookieStore
             bindings["cache"] = CacheManager
             bindings["source"] = source
             bindings["book"] = book
@@ -896,8 +900,11 @@ class AnalyzeRule(
             callTimeout = callTimeout,
             coroutineContext = coroutineContext
         )
+        scopedCookieStore.recordVisitedUrl(analyzeUrl.url)
         return kotlin.runCatching {
-            analyzeUrl.getStrResponse().body
+            val ctx = com.script.rhino.rhinoContextOrNull
+            if (ctx != null) ctx.pauseTimeout { analyzeUrl.getStrResponse().body }
+            else analyzeUrl.getStrResponse().body
         }.onFailure {
             coroutineContext.ensureActive()
             log("ajax(${urlStr}) error\n${it.stackTraceToString()}")

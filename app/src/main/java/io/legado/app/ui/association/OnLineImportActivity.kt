@@ -8,6 +8,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.legado.app.R
 import io.legado.app.base.BaseComposeActivity
 import io.legado.app.feature.rss.source.RssSourceImportDialog
+import io.legado.app.help.http.NetworkSafety
 import io.legado.app.lib.dialogs.alert
 import io.legado.app.ui.book.source.manage.BookSourceImportDialog
 import io.legado.app.utils.showDialogFragment
@@ -91,8 +92,10 @@ class OnLineImportActivity : BaseComposeActivity(transparent = true, imageBg = f
                     ImportThemeDialog(url, true)
                 )
 
-                "/readConfig" -> viewModel.getBytes(url) { bytes ->
-                    viewModel.importReadConfig(bytes, this::finallyDialog)
+                "/readConfig" -> confirmExternalImport("导入排版配置", url) {
+                    viewModel.getBytes(url) { bytes ->
+                        viewModel.importReadConfig(bytes, this::finallyDialog)
+                    }
                 }
                 "/addToBookshelf" -> showDialogFragment(
                     AddToBookshelfDialog(url, true)
@@ -105,10 +108,14 @@ class OnLineImportActivity : BaseComposeActivity(transparent = true, imageBg = f
                     )
                     "bubble", "bubblepack" -> importBubblePack(url)
                     else -> {
-                        viewModel.determineType(url, this::finallyDialog)
+                        confirmExternalImport("导入外部配置", url) {
+                            viewModel.determineType(url, this::finallyDialog)
+                        }
                     }
                 }
-                else -> viewModel.determineType(url, this::finallyDialog)
+                else -> confirmExternalImport("导入外部配置", url) {
+                    viewModel.determineType(url, this::finallyDialog)
+                }
             }
         }
     }
@@ -120,8 +127,32 @@ class OnLineImportActivity : BaseComposeActivity(transparent = true, imageBg = f
     }
 
     private fun importBubblePack(url: String) {
-        viewModel.getBytes(url) { bytes ->
-            viewModel.importBubblePack(bytes, this::finallyDialog)
+        confirmExternalImport("导入段评气泡包", url) {
+            viewModel.getBytes(url) { bytes ->
+                viewModel.importBubblePack(bytes, this::finallyDialog)
+            }
+        }
+    }
+
+    private fun confirmExternalImport(title: String, url: String, onConfirm: () -> Unit) {
+        val check = runCatching { NetworkSafety.requirePublicHttpUrl(url) }
+        if (check.isFailure) {
+            finallyDialog(
+                getString(R.string.error),
+                check.exceptionOrNull()?.localizedMessage ?: "不允许导入该地址"
+            )
+            return
+        }
+        var confirmed = false
+        alert(title, "确认从以下地址下载并导入？\n$url") {
+            okButton {
+                confirmed = true
+                onConfirm()
+            }
+            cancelButton()
+            onDismiss {
+                if (!confirmed) finish()
+            }
         }
     }
 

@@ -4,7 +4,7 @@ import io.legado.app.constant.AppConst
 import io.legado.app.exception.NoStackTraceException
 import io.legado.app.help.coroutine.Coroutine
 import io.legado.app.help.http.newCallResponse
-import io.legado.app.help.http.okHttpClient
+import io.legado.app.help.http.strictOkHttpClient
 import io.legado.app.help.http.text
 import io.legado.app.utils.GSON
 import io.legado.app.utils.fromJsonArray
@@ -109,7 +109,7 @@ object AppUpdateGitHub : AppUpdate.AppUpdateInterface {
     private suspend fun fetchManifest(address: String, expectsPreRelease: Boolean): GithubRelease? {
         return try {
             withTimeoutOrNull(manifestTimeoutMillis) {
-                val response = okHttpClient.newCallResponse {
+                val response = strictOkHttpClient.newCallResponse {
                     url(address)
                 }
                 response.use {
@@ -196,7 +196,7 @@ object AppUpdateGitHub : AppUpdate.AppUpdateInterface {
     }
 
     private suspend fun getApiReleaseByTag(tag: String): GithubRelease? {
-        val response = okHttpClient.newCallResponse {
+        val response = strictOkHttpClient.newCallResponse {
             url("$githubApiBaseUrl/tags/$tag")
             addGithubApiHeaders()
         }
@@ -209,7 +209,7 @@ object AppUpdateGitHub : AppUpdate.AppUpdateInterface {
     }
 
     private suspend fun getGithubApiBody(url: String): String {
-        val response = okHttpClient.newCallResponse {
+        val response = strictOkHttpClient.newCallResponse {
             url(url)
             addGithubApiHeaders()
         }

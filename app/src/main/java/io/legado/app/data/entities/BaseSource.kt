@@ -335,7 +335,7 @@ interface BaseSource : JsExtensions {
             bindings["java"] = this
             bindings["source"] = this
             bindings["baseUrl"] = getKey()
-            bindings["cookie"] = CookieStore
+            bindings["cookie"] = io.legado.app.help.http.ScopedCookieStore(this)
             bindings["cache"] = CacheManager
             bindings.apply(bindingsConfig)
         }

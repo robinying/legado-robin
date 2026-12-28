@@ -621,15 +621,19 @@ object Restore : KoinComponent {
     }
 
     private suspend fun applyConfigMap(map: Map<String, Any?>, aes: BackupAES) {
-        val finalMap = normalizeConfigMap(
+        val normalized = normalizeConfigMap(
             map = map,
             keyIsNotIgnore = { BackupConfig.keyIsNotIgnore(it) },
             decryptWebDavPassword = { runCatching { aes.decryptStr(it) }.getOrNull() },
             hasLocalWebDavPassword = !appCtx.getPrefString(PreferKey.webDavPassword)
                 .isNullOrBlank(),
-        )
+        ).toMutableMap()
+        (normalized[PreferKey.webDavPassword] as? String)?.let { plain ->
+            normalized[PreferKey.webDavPassword] =
+                io.legado.app.data.security.SecretCredentialCipher.shared.encrypt(plain)
+        }
         // 必须等待这一次写入完成，失败时由调用方显示恢复错误。
-        AppConfigStore.putAllAndAwait(finalMap)
+        AppConfigStore.putAllAndAwait(normalized)
     }
 
     private fun readXmlToMap(file: File): Map<String, Any?> {

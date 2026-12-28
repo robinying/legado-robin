@@ -16,7 +16,7 @@ import io.legado.app.help.MimoEndpoints
 import io.legado.app.help.http.addHeaders
 import io.legado.app.help.http.newCallResponse
 import io.legado.app.help.http.newCallStrResponse
-import io.legado.app.help.http.okHttpClient
+import io.legado.app.help.http.strictOkHttpClient
 import io.legado.app.help.http.postJson
 import io.legado.app.utils.GSON
 import kotlinx.coroutines.Dispatchers
@@ -186,7 +186,7 @@ class OpenAiChatHandler : AiProtocolHandler {
                 resolveEndpointUrl(effectiveBaseUrl, it, "/models", activeKey)
             } ?: provider.modelsUrl?.let { resolveOpenAiCompatibleModelsUrl(it, activeKey) }
                 ?: (effectiveBaseUrl + "/models")
-            val response = okHttpClient.newCallStrResponse {
+            val response = strictOkHttpClient.newCallStrResponse {
                 url(modelsUrl)
                 addHeaders(
                     provider.aiRequestHeaders(

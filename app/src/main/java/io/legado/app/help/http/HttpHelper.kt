@@ -147,6 +147,37 @@ val okHttpClient: OkHttpClient by lazy {
     }
 }
 
+/**
+ * 严格 TLS 校验客户端：使用系统默认证书链与主机名校验、不经过禁用证书校验的 Cronet 反射通道。
+ * 强制用于 WebDAV 同步、AI 接口、云端 OCR/TTS、应用更新与远端 jsLib 等高敏链路，
+ * 与普通书源客户端共享连接池与调度器，零额外常驻线程开销。
+ */
+val strictOkHttpClient: OkHttpClient by lazy {
+    val builder = OkHttpClient.Builder()
+        .connectionPool(okHttpClient.connectionPool)
+        .dispatcher(okHttpClient.dispatcher)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .callTimeout(60, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .addInterceptor(OkHttpExceptionInterceptor)
+        .addInterceptor { chain ->
+            val request = chain.request()
+            val reqBuilder = request.newBuilder()
+            if (request.header(AppConst.UA_NAME) == null) {
+                reqBuilder.addHeader(AppConst.UA_NAME, cacheSettingsGateway.currentSettings.userAgent)
+            } else if (request.header(AppConst.UA_NAME) == "null") {
+                reqBuilder.removeHeader(AppConst.UA_NAME)
+            }
+            chain.proceed(reqBuilder.build())
+        }
+        .addInterceptor(DecompressInterceptor)
+    builder.build()
+}
+
 /** 封面专用客户端：共享 okHttpClient 的连接池与调度器，仅单独挂接 100MB 封面 HTTP 缓存，避免正文/搜索响应污染缓存。 */
 val okHttpClientCover: OkHttpClient by lazy {
     okHttpClient.newBuilder()

@@ -16,7 +16,7 @@ import io.legado.app.help.http.addHeaders
 import io.legado.app.help.http.await
 import io.legado.app.help.http.newCallResponse
 import io.legado.app.help.http.newCallStrResponse
-import io.legado.app.help.http.okHttpClient
+import io.legado.app.help.http.strictOkHttpClient
 import io.legado.app.help.http.postJson
 import io.legado.app.utils.GSON
 import kotlinx.coroutines.Dispatchers
@@ -227,7 +227,7 @@ class OpenAiResponsesHandler : AiProtocolHandler {
             ?: provider.modelsUrl
             ?: (provider.baseUrl + "/models")
         return retryWithBackoff(maxAttempts = 2, keyRotator = keyRotator) {
-            val response = okHttpClient.newCallStrResponse {
+            val response = strictOkHttpClient.newCallStrResponse {
                 url(modelsUrl)
                 addHeaders(
                     provider.aiRequestHeaders(

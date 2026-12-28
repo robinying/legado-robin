@@ -1,6 +1,6 @@
 package io.legado.app.data.repository.ai
 
-import io.legado.app.help.http.okHttpClient
+import io.legado.app.help.http.strictOkHttpClient
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 import io.legado.app.domain.model.AiGenerateRequest
@@ -12,7 +12,7 @@ import io.legado.app.domain.model.AiGenerateRequest
  * is done by closing the response — see `readSseData` in AiSseUtils.kt.
  */
 internal val aiOkHttpClient: OkHttpClient by lazy {
-    okHttpClient.newBuilder()
+    strictOkHttpClient.newBuilder()
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .callTimeout(0, TimeUnit.MILLISECONDS)
         .build()

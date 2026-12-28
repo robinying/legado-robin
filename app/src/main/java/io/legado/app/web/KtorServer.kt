@@ -14,6 +14,9 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.websocket.*
 import io.ktor.utils.io.readAvailable
+import io.ktor.websocket.CloseReason
+import io.ktor.websocket.close
+import io.legado.app.BuildConfig
 import io.legado.app.api.ReturnData
 import io.legado.app.api.controller.BookController
 import io.legado.app.api.controller.BookSourceController
@@ -32,8 +35,14 @@ import kotlinx.coroutines.withContext
 import splitties.init.appCtx
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.URI
+import java.security.MessageDigest
+import java.security.SecureRandom
 
-class KtorServer(private val port: Int) {
+class KtorServer(
+    private val port: Int,
+    val sessionToken: String = generateSessionToken()
+) {
     private var server: EmbeddedServer<*, *>? = null
     private var wsServer: EmbeddedServer<*, *>? = null
     private val assetsWeb = AssetsWeb("web")
@@ -46,12 +55,22 @@ class KtorServer(private val port: Int) {
                     setLenient()
                 }
             }
-            install(CORS) {
-                anyHost()
-                allowHeader(HttpHeaders.ContentType)
-                allowMethod(HttpMethod.Options)
-                allowMethod(HttpMethod.Post)
-                allowMethod(HttpMethod.Get)
+            // 移除 CORS anyHost()，阻断任意恶意网页对本机 127.0.0.1:1122 的跨站攻击；
+            // 仅在 Debug 构建下放行本机前端开发服务器地址。
+            if (BuildConfig.DEBUG) {
+                install(CORS) {
+                    allowHost("localhost:5173")
+                    allowHost("127.0.0.1:5173")
+                    allowHost("localhost:4173")
+                    allowHost("127.0.0.1:4173")
+                    allowHeader(HttpHeaders.ContentType)
+                    allowHeader(HttpHeaders.Authorization)
+                    allowHeader(TOKEN_HEADER)
+                    allowCredentials = true
+                    allowMethod(HttpMethod.Options)
+                    allowMethod(HttpMethod.Post)
+                    allowMethod(HttpMethod.Get)
+                }
             }
 
             routing {
@@ -62,6 +81,7 @@ class KtorServer(private val port: Int) {
                 post("/deleteBook") { handlePost { BookController.deleteBook(it) } }
                 post("/saveBookProgress") { handlePost { BookController.saveBookProgress(it) } }
                 post("/addLocalBook") {
+                    if (!ensureAuthorized()) return@post
                     WebService.serve()
                     val multipart = call.receiveMultipart()
                     var fileName: String? = null
@@ -134,6 +154,19 @@ class KtorServer(private val port: Int) {
 
                 get("{...}") {
                     WebService.serve()
+                    // 当用户通过带 ?token=<sessionToken> 的地址访问 Web 控制台时，写入 HttpOnly SameSite=Strict Cookie
+                    val queryToken = call.request.queryParameters[TOKEN_PARAM]
+                    if (queryToken != null && isValidToken(queryToken, sessionToken)) {
+                        call.response.cookies.append(
+                            Cookie(
+                                name = TOKEN_COOKIE,
+                                value = sessionToken,
+                                path = "/",
+                                httpOnly = true,
+                                extensions = mapOf("SameSite" to "Strict")
+                            )
+                        )
+                    }
                     var uri = call.request.path()
                     if (uri.endsWith("/")) uri += "index.html"
                     val inputStream = assetsWeb.getInputStream(uri)
@@ -156,12 +189,15 @@ class KtorServer(private val port: Int) {
             install(WebSockets)
             routing {
                 webSocket("/bookSourceDebug") {
+                    if (!ensureWebSocketAuthorized()) return@webSocket
                     BookSourceDebugWebSocket(this).handle()
                 }
                 webSocket("/rssSourceDebug") {
+                    if (!ensureWebSocketAuthorized()) return@webSocket
                     RssSourceDebugWebSocket(this).handle()
                 }
                 webSocket("/searchBook") {
+                    if (!ensureWebSocketAuthorized()) return@webSocket
                     BookSearchWebSocket(this).handle()
                 }
             }
@@ -173,9 +209,48 @@ class KtorServer(private val port: Int) {
         wsServer?.stop(0, 0)
     }
 
+    private suspend fun RoutingContext.ensureAuthorized(): Boolean {
+        val provided = extractToken(call.request)
+        if (!isValidToken(provided, sessionToken)) {
+            call.respond(
+                HttpStatusCode.Unauthorized,
+                ReturnData().setErrorMsg("未授权：请使用应用通知栏中的带令牌链接或携带认证令牌访问")
+            )
+            return false
+        }
+        return true
+    }
+
+    private suspend fun DefaultWebSocketServerSession.ensureWebSocketAuthorized(): Boolean {
+        val origin = call.request.headers[HttpHeaders.Origin]
+        val hostHeader = call.request.headers[HttpHeaders.Host]
+        if (!isOriginAllowed(origin, hostHeader, BuildConfig.DEBUG)) {
+            close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Origin not allowed"))
+            return false
+        }
+        val provided = extractToken(call.request)
+        if (!isValidToken(provided, sessionToken)) {
+            close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Unauthorized"))
+            return false
+        }
+        return true
+    }
+
+    private fun extractToken(request: ApplicationRequest): String? {
+        val authHeader = request.headers[HttpHeaders.Authorization]
+        if (!authHeader.isNullOrBlank() && authHeader.startsWith("Bearer ", ignoreCase = true)) {
+            return authHeader.substring(7).trim()
+        }
+        request.headers[TOKEN_HEADER]?.takeIf { it.isNotBlank() }?.let { return it.trim() }
+        request.queryParameters[TOKEN_PARAM]?.takeIf { it.isNotBlank() }?.let { return it.trim() }
+        request.cookies[TOKEN_COOKIE]?.takeIf { it.isNotBlank() }?.let { return it.trim() }
+        return null
+    }
+
     private suspend fun RoutingContext.handlePost(
         block: suspend (String?) -> ReturnData
     ) {
+        if (!ensureAuthorized()) return
         WebService.serve()
         try {
             val postData = call.receiveText()
@@ -190,6 +265,7 @@ class KtorServer(private val port: Int) {
     private suspend fun RoutingContext.handleGet(
         block: (Map<String, List<String>>) -> ReturnData?
     ) {
+        if (!ensureAuthorized()) return
         WebService.serve()
         try {
             val parameters = call.queryParameters.entries()
@@ -221,5 +297,41 @@ class KtorServer(private val port: Int) {
 
     companion object {
         private const val TAG = "KtorServer"
+        const val TOKEN_PARAM = "token"
+        const val TOKEN_HEADER = "X-Legado-Token"
+        const val TOKEN_COOKIE = "legado_ws_token"
+
+        fun generateSessionToken(): String {
+            val bytes = ByteArray(16)
+            SecureRandom().nextBytes(bytes)
+            return bytes.joinToString("") { "%02x".format(it) }
+        }
+
+        internal fun isValidToken(provided: String?, expected: String): Boolean {
+            if (provided.isNullOrEmpty() || expected.isEmpty()) return false
+            return MessageDigest.isEqual(
+                provided.toByteArray(Charsets.UTF_8),
+                expected.toByteArray(Charsets.UTF_8)
+            )
+        }
+
+        internal fun isOriginAllowed(
+            origin: String?,
+            hostHeader: String?,
+            isDebug: Boolean
+        ): Boolean {
+            if (origin.isNullOrBlank()) return true
+            val originHost = runCatching { URI(origin).host?.lowercase() }.getOrNull() ?: return false
+            if (isDebug && (originHost == "localhost" || originHost == "127.0.0.1")) {
+                return true
+            }
+            val expectedHost = hostHeader
+                ?.substringBeforeLast(':')
+                ?.removePrefix("[")
+                ?.removeSuffix("]")
+                ?.lowercase()
+                ?: return false
+            return originHost == expectedHost
+        }
     }
 }

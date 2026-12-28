@@ -23,8 +23,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -316,6 +319,7 @@ private fun SourceLoginWebView(
     val currentIntent by rememberUpdatedState(onIntent)
     val currentOpenExternalUrl by rememberUpdatedState(onOpenExternalUrl)
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var pendingSslError by remember { mutableStateOf<Pair<SslErrorHandler, String>?>(null) }
     Box(Modifier.fillMaxSize()) {
         VisibleWebViewCompose(
             modifier = Modifier.fillMaxSize(),
@@ -324,6 +328,8 @@ private fun SourceLoginWebView(
                     settings.apply {
                         mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                         domStorageEnabled = true
+                        allowFileAccess = false
+                        allowContentAccess = false
                         useWideViewPort = true
                         loadWithOverviewMode = true
                         builtInZoomControls = true
@@ -365,7 +371,9 @@ private fun SourceLoginWebView(
                         override fun onReceivedSslError(
                             view: WebView?, handler: SslErrorHandler?, error: SslError?
                         ) {
-                            handler?.proceed()
+                            if (handler == null) return
+                            pendingSslError?.first?.cancel()
+                            pendingSslError = handler to (error?.url ?: state.webUrl.orEmpty())
                         }
                     }
                     webChromeClient = object : WebChromeClient() {
@@ -390,6 +398,36 @@ private fun SourceLoginWebView(
             if (state.checkingCookie) {
                 state.webUrl?.let { webView?.loadUrl(it, state.headers) }
             }
+        }
+        pendingSslError?.let { (handler, errorUrl) ->
+            AlertDialog(
+                onDismissRequest = {
+                    handler.cancel()
+                    pendingSslError = null
+                },
+                title = { Text("SSL 证书校验失败") },
+                text = {
+                    Text(
+                        "登录页面证书不可信，继续访问可能导致账号密码被中间人窃取：\n$errorUrl"
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        handler.proceed()
+                        pendingSslError = null
+                    }) {
+                        Text("仍要继续")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        handler.cancel()
+                        pendingSslError = null
+                    }) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                }
+            )
         }
     }
 }

@@ -96,6 +96,7 @@ object RhinoScriptEngine : AbstractScriptEngine(), Invocable, Compilable {
             cx.coroutineContext = coroutineContext
         }
         cx.allowScriptRun = true
+        val ownsBudget = cx.beginEvalBudget()
         cx.recursiveCount++
         val ret: Any?
         try {
@@ -113,12 +114,17 @@ object RhinoScriptEngine : AbstractScriptEngine(), Invocable, Compilable {
             val se = ScriptException(msg, re.sourceName(), line)
             se.initCause(re)
             throw se
+        } catch (te: RhinoTimeoutError) {
+            throw ScriptException(te.message ?: "Script execution timed out.").apply {
+                initCause(te)
+            }
         } catch (var14: IOException) {
             throw ScriptException(var14)
         } finally {
             cx.coroutineContext = previousCoroutineContext
             cx.allowScriptRun = false
             cx.recursiveCount--
+            cx.endEvalBudget(ownsBudget)
             Context.exit()
         }
         return unwrapReturnValue(ret)
@@ -130,6 +136,7 @@ object RhinoScriptEngine : AbstractScriptEngine(), Invocable, Compilable {
         var ret: Any?
         withContext(VMBridgeReflect.contextLocal.asContextElement()) {
             cx.allowScriptRun = true
+            val ownsBudget = cx.beginEvalBudget()
             cx.recursiveCount++
             try {
                 cx.checkRecursive()
@@ -163,11 +170,16 @@ object RhinoScriptEngine : AbstractScriptEngine(), Invocable, Compilable {
                 val se = ScriptException(msg, re.sourceName(), line)
                 se.initCause(re)
                 throw se
+            } catch (te: RhinoTimeoutError) {
+                throw ScriptException(te.message ?: "Script execution timed out.").apply {
+                    initCause(te)
+                }
             } catch (var14: IOException) {
                 throw ScriptException(var14)
             } finally {
                 cx.allowScriptRun = false
                 cx.recursiveCount--
+                cx.endEvalBudget(ownsBudget)
                 Context.exit()
             }
         }
@@ -347,7 +359,7 @@ object RhinoScriptEngine : AbstractScriptEngine(), Invocable, Compilable {
 
             override fun observeInstructionCount(cx: Context, instructionCount: Int) {
                 if (cx is RhinoContext) {
-                    cx.ensureActive()
+                    cx.onInstructionObserved(instructionCount)
                 }
             }
 

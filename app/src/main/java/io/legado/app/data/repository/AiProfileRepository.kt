@@ -4,6 +4,7 @@ import io.legado.app.data.dao.AiProfileDao
 import io.legado.app.data.entities.AiModelProfile
 import io.legado.app.data.entities.AiProviderProfile
 import io.legado.app.data.entities.AiTaskPreset
+import io.legado.app.data.security.SecretCredentialCipher
 import io.legado.app.domain.gateway.AiProfileGateway
 import io.legado.app.domain.model.AiAvailableModel
 import io.legado.app.domain.model.AiGenerationParams
@@ -26,21 +27,27 @@ import io.legado.app.utils.nameUuidFromBytes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlin.uuid.Uuid
 
 class AiProfileRepository(
-    private val aiProfileDao: AiProfileDao
+    private val aiProfileDao: AiProfileDao,
+    private val credentialCipher: SecretCredentialCipher = SecretCredentialCipher.shared
 ) : AiProfileGateway {
 
-    override fun observeProviders(): Flow<List<AiProviderProfile>> = aiProfileDao.observeProviders()
+    private fun AiProviderProfile.reveal(): AiProviderProfile =
+        copy(apiKey = credentialCipher.decrypt(apiKey))
+
+    override fun observeProviders(): Flow<List<AiProviderProfile>> =
+        aiProfileDao.observeProviders().map { list -> list.map { it.reveal() } }
 
     override fun observeModels(): Flow<List<AiModelProfile>> = aiProfileDao.observeModels()
 
     override fun observePresets(): Flow<List<AiTaskPreset>> = aiProfileDao.observePresets()
 
     override suspend fun getProvider(id: String): AiProviderProfile? = withContext(Dispatchers.IO) {
-        aiProfileDao.getProvider(id)
+        aiProfileDao.getProvider(id)?.reveal()
     }
 
     override suspend fun getModel(id: String): AiModelProfile? = withContext(Dispatchers.IO) {
@@ -49,7 +56,8 @@ class AiProfileRepository(
 
     override suspend fun getModelConfig(id: String): AiModelConfig? = withContext(Dispatchers.IO) {
         val model = aiProfileDao.getModel(id)?.takeIf { it.enabled } ?: return@withContext null
-        val provider = aiProfileDao.getProvider(model.providerId)?.takeIf { it.enabled } ?: return@withContext null
+        val provider = aiProfileDao.getProvider(model.providerId)?.takeIf { it.enabled }?.reveal()
+            ?: return@withContext null
         model.toConfig(provider)
     }
 
@@ -77,6 +85,7 @@ class AiProfileRepository(
     override suspend fun getProviderApiKey(providerId: String): String = withContext(Dispatchers.IO) {
         aiProfileDao.getProvider(providerId)
             ?.apiKey
+            ?.let { credentialCipher.decrypt(it) }
             .orEmpty()
     }
 
@@ -86,7 +95,10 @@ class AiProfileRepository(
 
         val providerId = draft.providerId?.takeIf { it.isNotBlank() } ?: newId("provider")
         val existingProvider = aiProfileDao.getProvider(providerId)
-        val apiKey = draft.apiKey.ifBlank { existingProvider?.apiKey.orEmpty() }
+        val plainApiKey = draft.apiKey.ifBlank {
+            existingProvider?.apiKey?.let { credentialCipher.decrypt(it) }.orEmpty()
+        }
+        val storedApiKey = credentialCipher.encrypt(plainApiKey)
         val now = System.currentTimeMillis()
         val provider = AiProviderProfile(
             id = providerId,
@@ -94,7 +106,7 @@ class AiProfileRepository(
             protocol = draft.protocol,
             baseUrl = draft.baseUrl,
             modelsUrl = draft.modelsUrl?.takeIf { it.isNotBlank() },
-            apiKey = apiKey,
+            apiKey = storedApiKey,
             authType = existingProvider?.authType ?: AiProviderProfile.AUTH_TYPE_BEARER,
             secretRef = existingProvider?.secretRef,
             headersJson = existingProvider?.headersJson,
@@ -108,7 +120,7 @@ class AiProfileRepository(
             updatedAt = now
         )
         aiProfileDao.insertProvider(provider)
-        provider
+        provider.copy(apiKey = plainApiKey)
     }
 
     override suspend fun saveModel(draft: AiModelDraft): AiModelProfile = withContext(Dispatchers.IO) {
@@ -264,8 +276,11 @@ class AiProfileRepository(
         val modelProfileId = draft.modelProfileId?.takeIf { it.isNotBlank() } ?: newId("model")
         val existingModel = aiProfileDao.getModel(modelProfileId)
         require(AiImageModels.isTextModel(draft.protocol, draft.modelId, existingModel?.capabilities.orEmpty())) { "Choose a text model for text tasks" }
-        val apiKey = draft.apiKey.ifBlank { existingProvider?.apiKey.orEmpty() }
-        require(apiKey.isNotBlank()) { "API key is required" }
+        val plainApiKey = draft.apiKey.ifBlank {
+            existingProvider?.apiKey?.let { credentialCipher.decrypt(it) }.orEmpty()
+        }
+        require(plainApiKey.isNotBlank()) { "API key is required" }
+        val storedApiKey = credentialCipher.encrypt(plainApiKey)
         val now = System.currentTimeMillis()
         val params = AiGenerationParams(temperature = draft.temperature)
         val existingTranslatePreset = aiProfileDao.getPreset(DEFAULT_TRANSLATE_PRESET_ID)
@@ -286,7 +301,7 @@ class AiProfileRepository(
                 protocol = draft.protocol,
                 baseUrl = draft.baseUrl,
                 modelsUrl = existingProvider?.modelsUrl,
-                apiKey = apiKey,
+                apiKey = storedApiKey,
                 secretRef = existingProvider?.secretRef,
                 headersJson = existingProvider?.headersJson,
                 chatPath = existingProvider?.chatPath,

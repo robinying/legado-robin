@@ -231,8 +231,14 @@ object LibArchiveUtils {
         try {
             val destination = destDir.canonicalFile.toPath()
             var entry: Long
+            var entryCount = 0
+            var totalBytes = 0L
 
             while (Archive.readNextHeader(archive).also { entry = it } != 0L) {
+                entryCount++
+                if (entryCount > 10_000) {
+                    throw SecurityException("压缩包条目数量超过安全上限")
+                }
                 val entryName =
                     getEntryString(ArchiveEntry.pathnameUtf8(entry), ArchiveEntry.pathname(entry))
                         ?: continue
@@ -259,13 +265,17 @@ object LibArchiveUtils {
                 if (!entryFile.exists()) {
                     entryFile.createNewFile()
                     entryFile.setReadable(true)
-                    entryFile.setExecutable(true)
                 }
 
                 ParcelFileDescriptor.open(entryFile, ParcelFileDescriptor.MODE_WRITE_ONLY).use {
                     Archive.readDataIntoFd(archive, it.fd)
-                    files.add(entryFile)
                 }
+                totalBytes += entryFile.length()
+                if (totalBytes > 512L * 1024L * 1024L) {
+                    entryFile.delete()
+                    throw SecurityException("压缩包解压总大小超过安全上限")
+                }
+                files.add(entryFile)
 
 
             }

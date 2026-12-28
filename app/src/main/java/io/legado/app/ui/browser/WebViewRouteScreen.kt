@@ -22,9 +22,12 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,6 +76,7 @@ fun WebViewRouteScreen(
     var pageTitle by remember { mutableStateOf<String?>(null) }
     var imageUrlToSave by remember { mutableStateOf<String?>(null) }
     var pendingDownload by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingSslError by remember { mutableStateOf<Pair<SslErrorHandler, String>?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val loadingText = stringResource(R.string.loading)
     val refreshDescription = stringResource(R.string.refresh)
@@ -174,7 +178,8 @@ fun WebViewRouteScreen(
                             settings.apply {
                                 mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                                 domStorageEnabled = true
-                                allowContentAccess = true
+                                allowFileAccess = false
+                                allowContentAccess = false
                                 useWideViewPort = true
                                 loadWithOverviewMode = true
                                 builtInZoomControls = true
@@ -260,7 +265,9 @@ fun WebViewRouteScreen(
                                     handler: SslErrorHandler?,
                                     error: android.net.http.SslError?
                                 ) {
-                                    handler?.proceed()
+                                    if (handler == null) return
+                                    pendingSslError?.first?.cancel()
+                                    pendingSslError = handler to (error?.url ?: viewModel.baseUrl)
                                 }
                             }
                             webChromeClient = object : WebChromeClient() {
@@ -336,5 +343,33 @@ fun WebViewRouteScreen(
             Download.start(context, download.first, download.second)
         }
         if (pendingDownload == download) pendingDownload = null
+    }
+    pendingSslError?.let { (handler, errorUrl) ->
+        AlertDialog(
+            onDismissRequest = {
+                handler.cancel()
+                pendingSslError = null
+            },
+            title = { Text("SSL 证书校验失败") },
+            text = {
+                Text("该网页证书不可信，继续访问可能存在窃听或篡改风险：\n$errorUrl")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    handler.proceed()
+                    pendingSslError = null
+                }) {
+                    Text("仍要继续")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    handler.cancel()
+                    pendingSslError = null
+                }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
     }
 }

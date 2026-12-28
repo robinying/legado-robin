@@ -5,7 +5,7 @@ import io.legado.app.domain.model.readaloud.CloudTtsEngine
 import io.legado.app.domain.model.readaloud.CloudTtsProviderType
 import io.legado.app.domain.model.readaloud.CloudTtsSynthesisRequest
 import io.legado.app.domain.model.readaloud.CloudTtsVoiceDescriptor
-import io.legado.app.help.http.okHttpClient
+import io.legado.app.help.http.strictOkHttpClient
 import okhttp3.OkHttpClient
 import okhttp3.Response
 import java.nio.ByteBuffer
@@ -56,7 +56,7 @@ internal class CloudTtsProviderRegistry(
 }
 
 internal val cloudTtsHttpClient: OkHttpClient by lazy {
-    okHttpClient.newBuilder()
+    strictOkHttpClient.newBuilder()
         .readTimeout(120, TimeUnit.SECONDS)
         .build()
 }

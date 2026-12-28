@@ -34,7 +34,8 @@ class WebJsExtensions(
     activity: AppCompatActivity?,
     webView: WebView,
     bookType: Int = 0,
-    callback: Callback? = null
+    callback: Callback? = null,
+    private val allowPrivilegedBridge: Boolean = true
 ) : RssJsExtensions(activity, source) {
     private val callbackRef: WeakReference<Callback> = WeakReference(callback)
     private val webViewRef: WeakReference<WebView?> = WeakReference(webView)
@@ -99,6 +100,7 @@ class WebJsExtensions(
             val p5 = params[5]
             when (funName) {
                 "run" -> {
+                    if (!allowPrivilegedBridge) throw SecurityException("Privileged bridge disabled")
                     analyzeRule.setCoroutineContext(coroutineContext)
                         .evalJS(
                             p0 ?: throw NoStackTraceException("error null")
@@ -185,12 +187,15 @@ class WebJsExtensions(
                         .signHex(p3 ?: throw NoStackTraceException("error data null"))
                 }
                 "downloadFileAwait" -> {
+                    if (!allowPrivilegedBridge) throw SecurityException("Privileged bridge disabled")
                     downloadFile(p0 ?: throw NoStackTraceException("error url null"))
                 }
                 "readTxtFileAwait" -> {
+                    if (!allowPrivilegedBridge) throw SecurityException("Privileged bridge disabled")
                     readTxtFile(p0 ?: throw NoStackTraceException("error path null"))
                 }
                 "importScriptAwait" -> {
+                    if (!allowPrivilegedBridge) throw SecurityException("Privileged bridge disabled")
                     importScript(p0 ?: throw NoStackTraceException("error path null"))
                 }
                 "getStringAwait" -> {

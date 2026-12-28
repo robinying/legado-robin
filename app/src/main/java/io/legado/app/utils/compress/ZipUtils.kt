@@ -227,6 +227,9 @@ object ZipUtils {
         }
     }
 
+    private const val MAX_UNZIP_TOTAL_BYTES = 512L * 1024L * 1024L
+    private const val MAX_UNZIP_ENTRIES = 10_000
+
     @Throws(SecurityException::class)
     private fun unZipToPath(
         zipInputStream: ZipInputStream,
@@ -234,11 +237,19 @@ object ZipUtils {
         filter: ((String) -> Boolean)? = null
     ): List<File> {
         val files = arrayListOf<File>()
+        val targetRoot = dir.canonicalFile.toPath()
         var entry: ZipEntry?
+        var entryCount = 0
+        var totalBytes = 0L
+        val buffer = ByteArray(8192)
         while (zipInputStream.nextEntry.also { entry = it } != null) {
+            entryCount++
+            if (entryCount > MAX_UNZIP_ENTRIES) {
+                throw SecurityException("压缩包条目数量超过安全上限 ($MAX_UNZIP_ENTRIES)")
+            }
             val entryName = entry!!.name
             val entryFile = File(dir, entryName)
-            if (!entryFile.canonicalPath.startsWith(dir.canonicalPath)) {
+            if (!entryFile.canonicalFile.toPath().startsWith(targetRoot)) {
                 throw SecurityException("压缩文件只能解压到指定路径")
             }
             if (entry.isDirectory) {
@@ -254,10 +265,17 @@ object ZipUtils {
             if (!entryFile.exists()) {
                 entryFile.createNewFile()
                 entryFile.setReadable(true)
-                entryFile.setExecutable(true)
             }
-            FileOutputStream(entryFile).use {
-                zipInputStream.copyTo(it)
+            FileOutputStream(entryFile).use { output ->
+                while (true) {
+                    val read = zipInputStream.read(buffer)
+                    if (read == -1) break
+                    totalBytes += read
+                    if (totalBytes > MAX_UNZIP_TOTAL_BYTES) {
+                        throw SecurityException("压缩包解压总大小超过安全上限")
+                    }
+                    output.write(buffer, 0, read)
+                }
                 files.add(entryFile)
             }
         }

@@ -67,7 +67,7 @@ open class SymmetricCryptoAndroid(
         return encrypt(data, charset).toBase64()
     }
 
-    fun encryptBase64(data: String): String {
+    open fun encryptBase64(data: String): String {
         return encrypt(data).toBase64()
     }
 
@@ -88,7 +88,7 @@ open class SymmetricCryptoAndroid(
 
     fun decryptStr(data: ByteArray): String = String(decrypt(data), Charsets.UTF_8)
 
-    fun decryptStr(data: String): String = String(decrypt(data), Charsets.UTF_8)
+    open fun decryptStr(data: String): String = String(decrypt(data), Charsets.UTF_8)
 
     fun decryptStr(data: InputStream): String = String(decrypt(data), Charsets.UTF_8)
 

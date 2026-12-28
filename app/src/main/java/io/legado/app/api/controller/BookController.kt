@@ -86,7 +86,8 @@ object BookController {
      */
     fun getCover(parameters: Map<String, List<String>>): ReturnData {
         val returnData = ReturnData()
-        val coverPath = parameters["path"]?.firstOrNull()
+        val rawCoverPath = parameters["path"]?.firstOrNull()
+        val coverPath = rawCoverPath?.takeIf { isAllowedCoverPath(it) }
         val ftBitmap = ImageLoader.loadBitmap(appCtx, coverPath)
             .override(84, 112)
             .centerCrop()
@@ -109,6 +110,31 @@ object BookController {
                 returnData.setErrorMsg(e.localizedMessage ?: "getCover error")
             }
         }
+    }
+
+    private fun isAllowedCoverPath(path: String): Boolean {
+        val trimmed = path.trim()
+        if (trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            return true
+        }
+        val candidate = runCatching {
+            val filePath = if (trimmed.startsWith("file://", ignoreCase = true)) {
+                android.net.Uri.parse(trimmed).path ?: return false
+            } else {
+                trimmed
+            }
+            File(filePath).canonicalFile.toPath()
+        }.getOrNull() ?: return false
+        val allowedRoots = listOfNotNull(
+            File(appCtx.filesDir, "cover_cache"),
+            File(appCtx.filesDir, "covers"),
+            appCtx.cacheDir,
+            appCtx.externalCacheDir,
+            appCtx.getExternalFilesDir(null)
+        ).mapNotNull { runCatching { it.canonicalFile.toPath() }.getOrNull() }
+        return allowedRoots.any { root -> candidate.startsWith(root) }
     }
 
     /**
