@@ -54,6 +54,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -121,11 +122,13 @@ fun RssReadRouteScreen(
     onBackClick: () -> Unit,
     onOpenArticles: (sortUrl: String?, targetOrigin: String?) -> Unit,
     onOpenVideoPlayer: (RssArticle) -> Unit,
+    onFullscreenChanged: (Boolean) -> Unit = {},
     viewModel: ReadRssViewModel = koinViewModel()
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val appCompatActivity = activity as? AppCompatActivity
+    val currentOnFullscreenChanged by rememberUpdatedState(onFullscreenChanged)
     val defaultTopBarTitle = stringResource(R.string.rss)
 
     var pageTitle by remember(title, defaultTopBarTitle) {
@@ -182,7 +185,7 @@ fun RssReadRouteScreen(
         customView = null
         customViewCallback = null
         activity?.keepScreenOn(false)
-        activity?.toggleSystemBar(settings.showStatusBar)
+        currentOnFullscreenChanged(false)
     }
 
     val controllerCallbacks = remember {
@@ -200,6 +203,7 @@ fun RssReadRouteScreen(
                     customView = view
                     customViewCallback = callback
                     activity?.keepScreenOn(true)
+                    currentOnFullscreenChanged(true)
                     activity?.toggleSystemBar(false)
                 }
             },
