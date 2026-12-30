@@ -1,0 +1,113 @@
+# 顶部提示与横幅通知
+
+位于 `ui.feice.mochi.basic` 包，提供两类顶部反馈浮层，共用同一套弹性进出场轨迹并适配主题材质（`MochiTheme.materials`）：
+
+- **横幅通知（`MochiNotificationHost`）**：宽幅顶部卡片（`MochiRoundedRectangle`，圆角 `24.dp`），左侧居中放置 `38.dp` 应用图标，右侧首行左对齐加粗标题与右对齐时间戳，其下依次排布加粗副标题与常规正文。
+- **胶囊提示（`MochiToastHost`）**：紧凑型顶部胶囊提示（`MochiCapsule`），适用于操作完成或状态切换提示。
+
+开启主题液态玻璃时，两类浮层通过 `GlassSurface`（`GlassRole.Sheet`）渲染；未开启液态玻璃或处于低图形档位时，自动回退为实色表面与程序化投影。浮层仅卡片自身接收触摸，其余位置的点击直接透传至下层页面。
+
+## 基本用法
+
+### 横幅通知
+
+```kotlin
+import ui.feice.mochi.basic.MochiNotificationHost
+import ui.feice.mochi.basic.rememberMochiNotificationState
+
+val notification = rememberMochiNotificationState()
+
+MochiNotificationHost(state = notification)
+
+notification.show(
+    title = "Notify Me",
+    subtitle = "The Brian Tran Band Tour",
+    message = "An update was detected on this page.",
+    time = "now",
+    icon = { AppIcon() },
+    onClick = { openDetailPage() },
+)
+```
+
+### 胶囊提示
+
+```kotlin
+import ui.feice.mochi.basic.MochiToastHost
+import ui.feice.mochi.basic.rememberMochiToastState
+import ui.feice.mochi.icons.MochiLucideIcon
+
+val toast = rememberMochiToastState()
+
+MochiToastHost(state = toast)
+
+toast.show(
+    title = "已拷贝",
+    icon = { tint -> MochiLucideIcon("circle-check", tint = tint) },
+)
+```
+
+## 参数与默认值
+
+### `MochiNotificationHost`
+
+| 参数 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `state` | `MochiNotificationState` | 必填 | 横幅通知状态控制器，由 `rememberMochiNotificationState()` 创建。 |
+| `modifier` | `Modifier` | `Modifier` | 作用于浮层外框容器的修饰符。 |
+| `colors` | `MochiNotificationColors` | `MochiNotificationDefaults.colors()` | 纯色模式背景、文本与按压高光配色；液态玻璃模式下使用默认配色时自动切换为 `MochiGlassContent` 令牌。 |
+| `topMargin` | `Dp` | `MochiNotificationDefaults.TopMargin` | 稳态下横幅距状态栏下沿的距离。 |
+
+`MochiNotificationState.show(...)` 参数：
+
+| 参数 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `title` | `String` | 必填 | 首行左侧加粗主标题（`subhead` Semibold，单行）。 |
+| `subtitle` | `String?` | `null` | 第二行可选加粗副标题（`subhead` Semibold，单行）。 |
+| `message` | `String?` | `null` | 底行可选常规正文说明（`subhead` Normal，最多两行）。 |
+| `time` | `String?` | `null` | 首行右侧基线对齐的时间戳文本（`footnote`，如 `"now"`）。 |
+| `icon` | `(@Composable () -> Unit)?` | `null` | 左侧垂直居中的 `38.dp` 应用图标插槽。 |
+| `durationMillis` | `Long` | `2800` | 自动收起前的停留时长（毫秒）；按住期间暂停计时，松手后至少保留 `800ms`。 |
+| `feedback` | `MochiFeedbackKind` | `MochiFeedbackKind.Subtle` | 弹出时的语义触觉等级（前 `120ms` 内发生过主动触摸震动时自动静默合并）。 |
+| `onClick` | `(() -> Unit)?` | `null` | 轻点横幅时执行的回调，执行后收起；为 `null` 时轻点仅收起。 |
+
+`MochiNotificationDefaults` 常量：
+
+| 名称 | 值 | 说明 |
+|---|---|---|
+| `MaxWidth` | `400.dp` | 横幅最大宽度。 |
+| `HorizontalMargin` | `12.dp` | 横幅距屏幕左右边缘留白。 |
+| `TopMargin` | `8.dp` | 稳态下横幅距状态栏下沿留白。 |
+| `CornerRadius` | `24.dp` | 连续曲率圆角半径。 |
+| `IconSize` | `38.dp` | 左侧应用图标标准尺寸。 |
+
+### `MochiToastHost`
+
+| 参数 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `state` | `MochiToastState` | 必填 | 胶囊提示状态控制器，由 `rememberMochiToastState()` 创建。 |
+| `modifier` | `Modifier` | `Modifier` | 作用于浮层外框容器的修饰符。 |
+| `colors` | `MochiToastColors` | `MochiToastDefaults.colors()` | 纯色模式胶囊背景、主副文本与按压高光配色；液态玻璃模式下使用默认配色时自动切换为 `MochiGlassContent` 令牌。 |
+
+`MochiToastState.show(...)` 参数：
+
+| 参数 | 类型 | 默认值 | 说明 |
+|---|---|---|---|
+| `title` | `String` | 必填 | 单行主标题文本（`labelLarge` Semibold）。 |
+| `subtitle` | `String?` | `null` | 单行副标题文本（`bodySmall`）。 |
+| `icon` | `(@Composable (tint: Color) -> Unit)?` | `null` | 左侧同心正方形图标插槽，回调传入当前内容前景色 `tint`。 |
+| `durationMillis` | `Long` | `2200` | 自动收起前的停留时长（毫秒）；按住期间暂停计时，松手后至少保留 `800ms`。 |
+| `feedback` | `MochiFeedbackKind` | `MochiFeedbackKind.Subtle` | 弹出时的语义触觉等级（前 `120ms` 内发生过主动触摸震动时自动静默合并）。 |
+| `onClick` | `(() -> Unit)?` | `null` | 轻点胶囊时执行的回调，执行后收起；为 `null` 时轻点仅收起。 |
+
+`MochiToastDefaults` 几何常量：
+
+| 名称 | 值 | 说明 |
+|---|---|---|
+| `IslandWidth` | `120.dp` | 兼容保留的紧凑胶囊参考宽度（展开后最大宽度为 `360.dp`）。 |
+| `IslandHeight` | `36.dp` | 兼容保留的紧凑胶囊参考高度。 |
+
+## 动效、原地替换与手势
+
+- **进出场轨迹**：两类宿主共用欠阻尼进场弹簧（`response = 0.57s`，阻尼比 `0.64`），底边自窗口顶边（`y = 0`）滑入并伴随横向展开（`42%` 至 `100%`）与纵向挤压回弹（`182%` 至 `100%`），不透明度在前 `30%` 进度内显满；退场通过 `280ms` 对称曲线沿原轨迹收回，途中再次调用 `show(...)` 时从当前帧反向恢复。
+- **原地内容替换**：显示状态下调用 `show(...)` 时，外层边界原地变形至新内容尺寸，内部标题通过 `MochiBlurText`、其余图文插槽通过 `MochiBlurCrossfade` 过渡。
+- **手势交互**：按住期间暂停自动收起计时，触发按压放大与指尖光晕；向上拖动越过阈值或轻甩速度超过 `600 px/s` 时承接末速度（`MochiMotionTokens.Settle`）收起，向下拖动受橡皮筋阻尼约束。

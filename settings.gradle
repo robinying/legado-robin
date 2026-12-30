@@ -67,9 +67,9 @@ dependencyResolutionManagement {
 }
 rootProject.name = 'legado'
 
-// Build the pinned Miuix snapshot without GitHub Packages credentials.
+// Build the vendored Miuix snapshot without external submodules or GitHub Packages credentials.
 if (!file('modules/miuix/settings.gradle.kts').isFile()) {
-    throw new GradleException('Initialize Miuix with git submodule update --init modules/miuix')
+    throw new GradleException('Missing vendored Miuix module at modules/miuix/settings.gradle.kts')
 }
 includeBuild('modules/miuix')
 

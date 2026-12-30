@@ -393,12 +393,13 @@ private fun AboutContent(
                             title = stringResource(R.string.check_update),
                             onClick = { onIntent(AboutIntent.CheckUpdate) },
                         )
+                        val repoUrl = stringResource(R.string.github_url)
                         ArrowPreference(
                             title = stringResource(R.string.contributors),
                             endActions = {
                                 ValueText("GitHub")
                             },
-                            onClick = { onIntent(AboutIntent.OpenUrl("https://github.com/HapeLee/legado-with-MD3")) },
+                            onClick = { onIntent(AboutIntent.OpenUrl(repoUrl)) },
                         )
                     }
 

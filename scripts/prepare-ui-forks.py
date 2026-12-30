@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生成当前项目专用的 Maven 依赖并校验所有 UI fork 来源；需要 Python 3.11+ 和 JDK 21。"""
+"""生成当前项目专用的内联 UI 模块 Maven 依赖；需要 Python 3.11+ 和 JDK 21。"""
 
 import argparse
 import os
@@ -16,8 +16,7 @@ FORKS = (
     ("mochi", "io.github.feice11", ("mochi-compose", "mochi-ios")),
 )
 # Miuix 走 settings.gradle 的 includeBuild（composite build 源码替换），不发布 Maven 产物。
-# 但它同样由本地源码编译：若不校验，开发机改了 vendored 源码，CI 会用干净子模块构建而
-# 不报错，线上与本地就此分叉。因此只做来源校验，不做 publishToMavenLocal。
+# 三个 UI 模块已内联进主仓，不再依赖外部 Git 子模块。
 CHECK_ONLY_FORKS = ("miuix",)
 
 
@@ -99,30 +98,17 @@ def android_environment(environment: dict[str, str]) -> None:
     print(f"Android SDK: {directory}", flush=True)
 
 
-def validate_fork(name: str, versions: dict[str, str], *, strict_suffix: bool) -> str:
-    """校验子模块 HEAD == gitlink、版本串含 commit、工作树干净，返回当前 commit。"""
+def validate_vendored_module(name: str, versions: dict[str, str]) -> str:
+    """校验内联 UI 模块目录与版本号配置有效，返回目标版本号。"""
     directory = ROOT / "modules" / name
-    commit = subprocess.check_output(
-        ["git", "-C", str(directory), "rev-parse", "HEAD"], text=True
-    ).strip()
-    entry = subprocess.check_output(
-        ["git", "-C", str(ROOT), "ls-files", "--stage", f"modules/{name}"], text=True
-    ).split()
-    if len(entry) != 4 or entry[0] != "160000" or entry[1] != commit:
-        raise RuntimeError(f"modules/{name} 与记录的子模块提交不一致，请确认后更新子模块指针")
-    version = versions[name]
-    if strict_suffix and not version.endswith(f"-legado.{commit[:12]}"):
-        raise RuntimeError(f"{name} 版本 {version} 与提交 {commit[:12]} 不一致，请更新 libs.versions.toml")
-    if commit[:12] not in version:
-        raise RuntimeError(f"{name} 版本 {version} 缺少提交 {commit[:12]}，请更新 libs.versions.toml")
-    # porcelain 连未跟踪文件一起看：composite build 直接编译子模块源码目录，
-    # 一个未跟踪的 .kt 也足以让本地与 CI 的构建结果不同。
-    dirty = subprocess.check_output(
-        ["git", "-C", str(directory), "status", "--porcelain"], text=True
-    ).strip()
-    if dirty:
-        raise RuntimeError(f"modules/{name} 工作树不干净，请先提交或撤销本地改动：\n{dirty}")
-    return commit
+    if not directory.is_dir():
+        raise RuntimeError(f"缺少内联 UI 模块目录: {directory}")
+    if (directory / ".git").exists():
+        raise RuntimeError(f"modules/{name} 仍包含嵌套 .git，请先移除子模块指针完成内联")
+    version = versions.get(name, "").strip()
+    if not version:
+        raise RuntimeError(f"gradle/libs.versions.toml 缺少 {name} 版本号配置")
+    return version
 
 
 def prepare(
@@ -133,15 +119,14 @@ def prepare(
     with (ROOT / "gradle/libs.versions.toml").open("rb") as source:
         versions = tomllib.load(source)["versions"]
 
-    # 先验证所有来源，再开始构建；不修改开发者的子模块或已有 Maven Local。
+    # 先验证所有内联模块目录与版本配置，再开始构建；不修改已有 Maven Local。
     commands = []
     for name, group, artifacts in FORKS:
         directory = ROOT / "modules" / name
         wrapper = directory / ("gradlew.bat" if os.name == "nt" else "gradlew")
         if not wrapper.is_file():
-            raise RuntimeError("请先运行 git submodule update --init modules/miuix modules/coui modules/mochi")
-        commit = validate_fork(name, versions, strict_suffix=True)
-        version = versions[name]
+            raise RuntimeError(f"内联模块 modules/{name} 缺少 Gradle Wrapper: {wrapper}")
+        version = validate_vendored_module(name, versions)
         command = ([str(wrapper)] if os.name == "nt" else ["bash", str(wrapper)]) + [
             *(f":{artifact}:publishToMavenLocal" for artifact in artifacts),
             f"-PVERSION_NAME={version}",
@@ -153,14 +138,14 @@ def prepare(
             "--stacktrace",
         ]
         commands.append((directory, command, group, artifacts, version))
-        print(f"{name}: {commit} -> {group}:{{{', '.join(artifacts)}}}:{version}", flush=True)
+        print(f"{name}: vendored -> {group}:{{{', '.join(artifacts)}}}:{version}", flush=True)
 
     for name in CHECK_ONLY_FORKS:
         directory = ROOT / "modules" / name
         if not (directory / "settings.gradle.kts").is_file():
-            raise RuntimeError("请先运行 git submodule update --init modules/miuix modules/coui modules/mochi")
-        commit = validate_fork(name, versions, strict_suffix=False)
-        print(f"{name}: {commit} -> includeBuild 源码（只校验，不发布 Maven 产物）", flush=True)
+            raise RuntimeError(f"内联模块 modules/{name} 缺少 settings.gradle.kts")
+        version = validate_vendored_module(name, versions)
+        print(f"{name}: vendored ({version}) -> includeBuild 源码（只校验，不发布 Maven 产物）", flush=True)
 
     print(f"Maven repository: {REPOSITORY}", flush=True)
     environment = build_environment(java_home, gradle_user_home)
@@ -180,7 +165,7 @@ def prepare(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="仅校验子模块、版本及指定的 JDK/Gradle 路径，不执行 Gradle")
+    parser.add_argument("--check", action="store_true", help="仅校验内联模块、版本及指定的 JDK/Gradle 路径，不执行 Gradle")
     parser.add_argument("--java-home", help="JDK 21 目录；默认读取 JAVA_HOME，未设置时交给 Gradle Wrapper 从 PATH 解析")
     parser.add_argument("--gradle-user-home", help="Gradle 用户目录；默认读取 GRADLE_USER_HOME，目录不存在时由 Gradle 创建")
     arguments = parser.parse_args()
