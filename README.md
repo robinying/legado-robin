@@ -1,94 +1,122 @@
-# Legado with MD3
+# Legado Robin（阅读）
 
 <p align="left">
-  <a href="https://github.com/HapeLee/legado-with-MD3">简体中文</a> ｜ 
-  <a href="https://github.com/HapeLee/legado-with-MD3/blob/main/English.md">English</a>
+  <a href="https://github.com/robinying/legado-robin">GitHub 仓库</a> ｜
+  <a href="https://github.com/robinying/legado-robin/releases">版本发布</a> ｜
+  <a href="docs/dev/project-risk-audit-and-source-compatibility.md">安全加固文档</a> ｜
+  <a href="LICENSE">GPL-3.0 协议</a>
 </p>
 
 ## 📖 介绍
 
-**Legado with MD3** 是基于开源项目 [阅读 (Legado)](https://github.com/gedoor/legado) 开发的 Material
-Design 3 风格重构版本。
+**Legado Robin** 是基于 [gedoor/legado](https://github.com/gedoor/legado) 与 [HapeLee/legado-with-MD3](https://github.com/HapeLee/legado-with-MD3) 独立维护演进的 Material Design 3 风格开源阅读器。
 
-本项目在对 UI 进行重绘的基础上，加入了多项分支独有功能，并正在逐步从传统 View 迁移至 Jetpack Compose
-框架，目标是提供更加现代、流畅且一致的阅读体验。
+本项目在延续 Jetpack Compose / Material Design 3 现代化界面与多风格 UI 体验的基础上，重点强化了**隐私零遥测、全链路书源安全隔离、依赖自控与独立构建发布**能力。
 
 ---
 
-## ✨ 分支特性
+## ✨ 独立分支特性
 
-相比于官方版本，本项目具有以下独有特性：
-
-* **全新主题：** 全新 Material Design 3 设计界面，支持 **预测性返回手势** 与 **共享元素动画**。
-* **阅读界面：** 更加个性化的阅读界面与菜单配置。
-* **阅读记录：** 提供详尽的阅读记录，支持 **时间轴** 与 **章节维度** 统计。
-* **体验增强：** 更健全的 **漫画阅读** 、 **有声书** 与 **发现** 等界面体验。
-* **书架布局：** 更多的书架布局选择，针对 **平板端** 进行了专门的界面优化。
-* **实用功能：** 新增书籍备注、智能伴生分组（自动归类已读/未读），支持**手柄**上下**翻页**。
+* **包名独立共存：** Android `applicationId` 为 `io.legado.robin`（代码 `namespace` 保持 `io.legado.app`），可与原版阅读及其他分支同机共存，数据完全隔离。
+* **零遥测与纯本地隐私：** 彻底移除 Google Firebase（Analytics / Performance / `google-services.json`）及一切第三方统计上报 SDK。
+* **全链路安全加固（高书源兼容）：**
+  * Rhino 书源 JS 沙箱白名单收敛与 `Jsoup.connect` SSRF 防护；
+  * 按源关联域隔离的 `ScopedCookieStore`，防止跨源 Cookie 窃取；
+  * 本地 WebService 默认启用 Bearer / HttpOnly Cookie 令牌鉴权并收紧 CORS；
+  * WebDAV 同步与版本更新强制严格 TLS 校验（`strictOkHttpClient`）；
+  * 本地 WebDAV 密码等凭据通过 Android Keystore（`SecretCredentialCipher`）加密存储，且禁止敏感凭据落明文。
+  * 详见 [项目风险审计与书源兼容方案](docs/dev/project-risk-audit-and-source-compatibility.md)。
+* **UI 依赖仓库内联：** `modules/miuix`、`modules/coui`、`modules/mochi` 三个 UI 库源码均已内联进主仓（无外部 Git 子模块），防止上游断链。
+* **双产品线构建：** 同时支持 `core`（基础轻量版）与 `comic`（内置本地漫画翻译引擎增强版）双包发布。
+* **现代阅读体验：** Material Design 3 界面、预测性返回与共享元素动画、时间轴/章节维度阅读统计、平板端布局优化、漫画/有声书/视频阅读、书籍备注与手柄翻页。
 
 ---
 
 ## 🛠️ 核心功能
 
-1. **多格式支持：** 支持本地 TXT、EPUB 阅读，智能扫描本地文件。
-2. **高度自定义：** 切换字体、背景、行距、段距、加粗、简繁转换等。
-3. **净化替换：** 强力去除广告，替换正文内容。
+1. **多格式支持：** 支持本地 TXT、EPUB 等格式阅读，智能扫描本地文件。
+2. **高度自定义：** 切换字体、背景、行距、段距、加粗、简繁转换及多套主题引擎。
+3. **净化替换：** 支持正则与规则净化替换正文内容。
 4. **翻页模式：** 覆盖、仿真、滑动、滚动等多种模式随心切换。
-5. **完全开源：** 无广告，持续迭代优化。
+5. **完全开源：** 无广告、无统计上报，遵循 GNU GPL-3.0 协议。
 
 ---
 
-## 从源码构建
+## 🏗️ 从源码构建
 
-首次检出后运行 `git submodule update --init modules/miuix modules/coui modules/mochi`。使用 JDK 21、Python 3.11+，在 `local.properties` 配置 `sdk.dir` 或设置 `ANDROID_HOME`，安装 Android 36、37.0、37.1 平台后执行：
+所有 UI 库源码已内联在 `modules/miuix`、`modules/coui`、`modules/mochi` 中，**无需**执行 `git submodule update --init`。
+
+环境要求：**JDK 21**、**Python 3.11+**，在 `local.properties` 配置 `sdk.dir`（或设置 `ANDROID_HOME`），并安装 Android SDK 36 / 37.x 平台。
+
+### 1. 构建内联 UI 产物（COUI / Mochi）
 
 ```shell
-python scripts/prepare-ui-forks.py
+python3 scripts/prepare-ui-forks.py
 ```
 
 如果 JDK 或 Gradle 用户目录不在默认位置，可显式指定且无需修改全局环境：
 
-```powershell
-python scripts/prepare-ui-forks.py --java-home '<JDK 目录>' --gradle-user-home '<Gradle 用户目录>'
+```shell
+python3 scripts/prepare-ui-forks.py --java-home '<JDK 目录>' --gradle-user-home '<Gradle 用户目录>'
 ```
 
-未传参数时，脚本分别回退到 `JAVA_HOME`、`GRADLE_USER_HOME`；对应变量缺失或为空时，由 Gradle Wrapper 使用 `PATH` 和默认 Gradle 用户目录。
+该脚本会将内联的 `coui`、`mochi` 发布到本项目 `build/ui-forks/maven` 目录；`miuix` 则直接通过 `settings.gradle` 中的 `includeBuild` 参与源码编译。
 
-这会将固定提交的 COUI、Mochi 构建到本项目 `build/ui-forks/maven`，随后可照常运行 Gradle；Miuix 继续通过 `includeBuild` 编译。GitHub 的验证、Release 和手动 APK 工作流自动执行相同步骤，不需要 Maven 发布凭据。具体更新流程见 [UI fork 构建说明](docs/dev/ui-fork-builds.md)。
+### 2. 编译、验证与打包
 
-## 💬 交流
+```shell
+# 快速编译（建议在 4 GiB 堆内存环境下顺序执行）
+./gradlew :app:compileAppCoreDebugKotlin --no-configuration-cache
+./gradlew :app:compileAppComicDebugKotlin --no-configuration-cache
 
-* **Telegram 群组：** [Legado with MD3](https://t.me/materado)
-* **版本发布：**
-  最新版本会自动发布至群组，也可在 [GitHub Releases](https://github.com/HapeLee/legado-with-MD3/releases)
-  下载。
+# 架构边界检查、Lint 与单元测试
+./gradlew verifyConfigArchitecture lintAppCoreDebug testAppCoreDebugUnitTest --no-configuration-cache
+
+# Release 打包（支持 core 基础版 / comic 漫画增强版）
+./gradlew assembleAppCoreRelease --no-configuration-cache
+./gradlew assembleAppComicRelease --no-configuration-cache
+```
+
+> 本地签名可在 `~/.gradle/gradle.properties` 中配置 `RELEASE_STORE_FILE`、`RELEASE_STORE_PASSWORD`、`RELEASE_KEY_ALIAS`、`RELEASE_KEY_PASSWORD`；CI 发布流水线自动读取同名 GitHub Actions Secrets（`SIGNING_KEY`、`KEYSTORE_PASSWORD`、`KEY_ALIAS`、`KEY_PASSWORD`）。
+
+---
+
+## 📦 版本发布与反馈
+
+* **版本下载：** [GitHub Releases](https://github.com/robinying/legado-robin/releases)
+* **问题反馈：** [GitHub Issues](https://github.com/robinying/legado-robin/issues)
 
 ---
 
 ## ❤️ 致谢
 
-感谢以下优秀开源项目提供的灵感与技术支持：
+本项目基于并致谢以下优秀开源项目：
 
-* [gedoor/legado](https://github.com/gedoor/legado) (这个项目最吊的老爹)
-* [Luoyacheng/legado](https://github.com/Luoyacheng/legado) (提供了更多的扩展功能)
-* [rimvoid/legado](https://github.com/rimvoid/legado) (提供了更多的扩展功能)
-* [ItosEO/COUI-Kit](https://github.com/ItosEO/COUI-Kit) (使用 Compose 复刻和优化 ColorOS 17 UI 风格的UI库)
-* [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix) (使用 Compose 复刻和优化 HyperOS 4 UI 风格的UI库)
-* [feice11/mochi-compose](https://github.com/feice11/mochi-compose) (软、弹、跟手的 Jetpack Compose 组件库)
-* [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) (适用于 Compose Multiplatform 的可自定义 Liquid Glass 特效库)
-* [komikku-app/komikku](https://github.com/komikku-app/komikku) (提供了界面灵感与漫画相关实现参考)
-* [FoedusProgramme/Gramophone](https://github.com/FoedusProgramme/Gramophone) (提供了界面灵感)
-* [jordond/MaterialKolor](https://github.com/jordond/MaterialKolor) (基于 Jetpack Compose
-  优秀的取色实现)
-* [Calvin-LL/Reorderable](https://github.com/Calvin-LL/Reorderable) (基于 Jetpack Compose
-  优秀的拖动排序实现)
-* 以及更多开源项目...
+* [gedoor/legado](https://github.com/gedoor/legado)（开源阅读原项目）
+* [HapeLee/legado-with-MD3](https://github.com/HapeLee/legado-with-MD3)（Material Design 3 重构上游）
+* [Luoyacheng/legado](https://github.com/Luoyacheng/legado)（扩展功能参考）
+* [rimvoid/legado](https://github.com/rimvoid/legado)（扩展功能参考）
+* [ItosEO/COUI-Kit](https://github.com/ItosEO/COUI-Kit)（Compose ColorOS 风格 UI 库）
+* [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix)（Compose HyperOS 风格 UI 库）
+* [feice11/mochi-compose](https://github.com/feice11/mochi-compose)（Jetpack Compose 组件库）
+* [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)（Liquid Glass 特效库）
+* [komikku-app/komikku](https://github.com/komikku-app/komikku)（界面灵感与漫画实现参考）
+* [FoedusProgramme/Gramophone](https://github.com/FoedusProgramme/Gramophone)（界面灵感参考）
+* [jordond/MaterialKolor](https://github.com/jordond/MaterialKolor)（Jetpack Compose 动态取色实现）
+* [Calvin-LL/Reorderable](https://github.com/Calvin-LL/Reorderable)（Jetpack Compose 拖动排序实现）
+
+---
+
+## 📄 开源协议
+
+本项目遵循 **[GNU General Public License v3.0](LICENSE)** 开源协议，沿用上游版权声明并公开全部修改后的源代码。
+
+---
 
 ## ⚠️ 用户协议与免责声明
 
 > **【特别提示】**
 > 在下载、安装或使用本软件前，请您务必仔细阅读并充分理解本协议及免责声明的全部内容。您一旦下载、安装或使用本软件，即视为已阅读、理解并同意接受本声明的全部内容。
-> 联系方式：kudomagaz@gmail.com
 
 ### 一、软件性质说明
 
@@ -114,8 +142,7 @@ python scripts/prepare-ui-forks.py --java-home '<JDK 目录>' --gradle-user-home
 
 1. 本软件主要功能运行于用户本地设备，不设立用于提供网页内容服务的自有内容服务器。
 2. 本软件不会主动收集、上传或存储用户的阅读内容、规则列表、浏览记录或其他个人隐私数据。
-3. 为提升软件稳定性与兼容性，本软件可能集成第三方统计或崩溃分析服务（如 Firebase Crashlytics
-   等），用于收集匿名化的崩溃日志、性能信息及基础设备信息。
+3. 本软件未集成 Firebase 等第三方统计或崩溃上报 SDK，不会向第三方平台上传设备信息或日志。
 4. 部分网络、存储或同步权限，仅用于实现用户主动启用的本地备份、WebDAV 同步或跨设备数据同步等功能。
 
 ### 五、知识产权保护
