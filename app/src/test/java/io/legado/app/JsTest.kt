@@ -11,16 +11,17 @@ class JsTest {
 
     @Language("js")
     private val printJs = """
+        var __printBuffer = "";
         function print(str, newline) {
             if (typeof(str) == 'undefined') {
                 str = 'undefined';
             } else if (str == null) {
                 str = 'null';
-            } 
-            java.lang.System.out.print(String(str));
-            if (newline) java.lang.System.out.print("\n");
+            }
+            __printBuffer += String(str);
+            if (newline) __printBuffer += "\n";
         }
-        function println(str) { 
+        function println(str) {
             print(str, true);
         }
     """.trimIndent()

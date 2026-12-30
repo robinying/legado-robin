@@ -15,7 +15,9 @@ import io.legado.app.data.repository.HighlightRuleRepository
 import io.legado.app.data.repository.ReadStyleConfigStore
 import io.legado.app.data.repository.ReadStyleRepository
 import io.legado.app.data.repository.manga.MangaChapterPageLoader
+import io.legado.app.domain.gateway.OtherSettingsGateway
 import io.legado.app.domain.gateway.ReadSettingsGateway
+import io.legado.app.domain.model.settings.OtherSettings
 import io.legado.app.domain.model.settings.ReadSettings
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.exception.NoStackTraceException
@@ -45,8 +47,12 @@ import org.koin.dsl.module
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 import splitties.init.injectAsAppCtx
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.OutputStream
+import java.io.PrintStream
 import java.util.Base64
 
 @RunWith(RobolectricTestRunner::class)
@@ -60,6 +66,13 @@ class ChapterCacheThemeTest {
             settings.value = transform(settings.value)
         }
     }
+    private val otherSettings = object : OtherSettingsGateway {
+        override val settings = MutableStateFlow(OtherSettings())
+        override val currentSettings get() = settings.value
+        override suspend fun update(transform: (OtherSettings) -> OtherSettings) {
+            settings.value = transform(settings.value)
+        }
+    }
     private val book = Book(bookUrl = "https://theme.example/book", origin = "https://theme.example", name = "Theme")
     private val chapter = BookChapter(bookUrl = book.bookUrl, url = book.bookUrl, title = "One")
     private val style = ReadBookConfig.Config(bgStr = "#fedcba", bgStrNight = "#123456", textColorNight = "#abcdef")
@@ -68,7 +81,14 @@ class ChapterCacheThemeTest {
     fun setUp() {
         val context = RuntimeEnvironment.getApplication().also { it.injectAsAppCtx() }
         stopKoin()
-        startKoin { modules(module { single<ReadSettingsGateway> { readSettings } }) }
+        startKoin {
+            modules(
+                module {
+                    single<ReadSettingsGateway> { readSettings }
+                    single<OtherSettingsGateway> { otherSettings }
+                },
+            )
+        }
         database = InMemoryAppDatabaseFixture(context)
         val repository = ReadStyleRepository(HighlightRuleRepository(database.database.highlightRuleDao, context))
         File(repository.configFilePath).writeText(GSON.toJson(List(6) { style }))
@@ -277,7 +297,7 @@ class ChapterCacheThemeTest {
     fun `offline queue shares one retry budget across palette changes`() = runBlocking {
         val source = source("""{"themeAware":true}""")
         source.getContentRule().content = """@js:
-            Packages.io.legado.app.help.book.ChapterCacheThemeTest.flipPalette();
+            java.log('theme-hook:flipPalette');
             'body';
         """.trimIndent()
         database.database.bookDao.insert(book)
@@ -285,10 +305,14 @@ class ChapterCacheThemeTest {
         val host = FakeHost()
         val model = CacheBookModel(source, book, host)
         queueFetches.set(0)
-        model.addRequest(CacheDownloadRequest(book.bookUrl, ChapterSelection.Single(chapter.index)))
-        repeat(CACHE_DOWNLOAD_RETRY_LIMIT) {
-            assertTrue(model.isWaiting(chapter.index))
-            coroutineScope { model.download(this, Dispatchers.IO) }
+        withSourceDebugHook({ msg ->
+            if (msg == "theme-hook:flipPalette") flipPalette()
+        }) {
+            model.addRequest(CacheDownloadRequest(book.bookUrl, ChapterSelection.Single(chapter.index)))
+            repeat(CACHE_DOWNLOAD_RETRY_LIMIT) {
+                assertTrue(model.isWaiting(chapter.index))
+                coroutineScope { model.download(this, Dispatchers.IO) }
+            }
         }
         assertEquals(CACHE_DOWNLOAD_RETRY_LIMIT, queueFetches.get())
         assertFalse(model.isWaiting(chapter.index))
@@ -440,12 +464,19 @@ class ChapterCacheThemeTest {
                 var color = JSON.parse(java.getReadBookConfig()).bgStr;
                 var attempt = Number(chapter.getVariable('runs') || 0) + 1;
                 chapter.putVariable('runs', String(attempt));
-                Packages.io.legado.app.help.book.ChapterCacheThemeTest.changePalette(attempt);
+                java.log('theme-hook:changePalette:' + attempt);
                 color;
             """.trimIndent()
         }
         val day = checkNotNull(ChapterCacheTheme.current(source)).fingerprint
-        val result = WebBook.getChapterContentResult(source, book, chapter, nextChapterUrl = "next")
+        val result = withSourceDebugHook({ msg ->
+            msg.removePrefix("theme-hook:changePalette:")
+                .takeIf { it != msg }
+                ?.toIntOrNull()
+                ?.let(::changePalette)
+        }) {
+            WebBook.getChapterContentResult(source, book, chapter, nextChapterUrl = "next")
+        }
         assertEquals("3", chapter.getVariable("runs"))
         assertEquals(day, result.themeFingerprint)
         assertTrue(result.content.contains(style.bgStr))
@@ -461,18 +492,60 @@ class ChapterCacheThemeTest {
             getContentRule().content = """@js:
                 var attempt = Number(chapter.getVariable('runs') || 0) + 1;
                 chapter.putVariable('runs', String(attempt));
-                Packages.io.legado.app.help.book.ChapterCacheThemeTest.changePalette(attempt);
+                java.log('theme-hook:changePalette:' + attempt);
                 JSON.parse(java.getReadBookConfig()).bgStr;
             """.trimIndent()
         }
         // 非渲染调用方（书源校验/换源搜索/视频音频/Web API）只关心正文，
         // 抓取期间改配色不应让它们失败。
-        val content = WebBook.getContentAwait(source, book, chapter, nextChapterUrl = "next")
+        val content = withSourceDebugHook({ msg ->
+            msg.removePrefix("theme-hook:changePalette:")
+                .takeIf { it != msg }
+                ?.toIntOrNull()
+                ?.let(::changePalette)
+        }) {
+            WebBook.getContentAwait(source, book, chapter, nextChapterUrl = "next")
+        }
         assertEquals("3", chapter.getVariable("runs"))
         assertTrue(content.contains(style.bgStr))
         // 旧配色的正文依旧不会落盘。
         val current = checkNotNull(ChapterCacheTheme.current(source)).fingerprint
         assertNull(BookHelp.getContent(book, chapter, current))
+    }
+
+    private suspend fun <T> withSourceDebugHook(
+        onMessage: (String) -> Unit,
+        block: suspend () -> T,
+    ): T {
+        val previous = ShadowLog.stream
+        val lineBuffer = ByteArrayOutputStream()
+        val marker = "sourceDebug: "
+        val hookStream = PrintStream(
+            object : OutputStream() {
+                @Synchronized
+                override fun write(b: Int) {
+                    if (b == '\n'.code) {
+                        val line = lineBuffer.toString(Charsets.UTF_8.name()).trimEnd('\r')
+                        lineBuffer.reset()
+                        val idx = line.indexOf(marker)
+                        if (idx >= 0) {
+                            onMessage(line.substring(idx + marker.length))
+                        }
+                    } else {
+                        lineBuffer.write(b)
+                    }
+                }
+            },
+            true,
+            Charsets.UTF_8.name(),
+        )
+        ShadowLog.stream = hookStream
+        return try {
+            block()
+        } finally {
+            ShadowLog.stream = previous
+            hookStream.close()
+        }
     }
 
     companion object {

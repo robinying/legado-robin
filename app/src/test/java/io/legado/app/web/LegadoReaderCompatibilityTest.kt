@@ -65,12 +65,16 @@ class LegadoReaderCompatibilityTest {
         urlStr: String,
         method: String = "GET",
         body: String? = null,
-        headers: Map<String, String> = emptyMap()
+        headers: Map<String, String> = emptyMap(),
+        token: String? = null,
     ): Triple<Int, String, String?> {
         val conn = URL(urlStr).openConnection() as HttpURLConnection
         conn.connectTimeout = 5000
         conn.readTimeout = 5000
         conn.requestMethod = method
+        if (!token.isNullOrBlank()) {
+            conn.setRequestProperty("Authorization", "Bearer $token")
+        }
         headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
         if (body != null) {
             conn.doOutput = true
@@ -93,11 +97,23 @@ class LegadoReaderCompatibilityTest {
         val server = KtorServer(port)
         server.start()
         try {
-            val (code, body) = request("http://127.0.0.1:$port/getBookshelf/?source=legado-reader")
+            val token = server.sessionToken
+            assertEquals(
+                401,
+                request("http://127.0.0.1:$port/getBookshelf/?source=legado-reader").first
+            )
+
+            val (code, body) = request(
+                "http://127.0.0.1:$port/getBookshelf/?source=legado-reader",
+                token = token,
+            )
             assertEquals(200, code)
             assertTrue(JsonParser.parseString(body).asJsonObject["isSuccess"].asBoolean)
 
-            val (_, errorBody, errorType) = request("http://127.0.0.1:$port/getBookContent?index=invalid")
+            val (_, errorBody, errorType) = request(
+                "http://127.0.0.1:$port/getBookContent?index=invalid",
+                token = token,
+            )
             assertTrue(errorType.orEmpty().startsWith("application/json"))
             assertTrue(!JsonParser.parseString(errorBody).asJsonObject["isSuccess"].asBoolean)
 
@@ -105,6 +121,7 @@ class LegadoReaderCompatibilityTest {
                 "http://127.0.0.1:$port/saveBookProgress", "POST",
                 """{"url":[],"name":"Test Book","author":"Test Author","durChapterIndex":1,"durChapterPos":0,"durChapterTime":1}""",
                 mapOf("Content-Type" to "application/json"),
+                token = token,
             )
             assertTrue(postType.orEmpty().startsWith("application/json"))
             assertTrue(!JsonParser.parseString(postBody).asJsonObject["isSuccess"].asBoolean)
@@ -113,11 +130,12 @@ class LegadoReaderCompatibilityTest {
                 "http://127.0.0.1:$port/saveBookProgress", "POST",
                 """{"name":"Test Book","author":"Test Author","durChapterIndex":1,"durChapterPos":0,"durChapterTime":1}""",
                 mapOf("Content-Type" to "application/json"),
+                token = token,
             )
             assertTrue(JsonParser.parseString(legacyBody).asJsonObject["isSuccess"].asBoolean)
             assertEquals(1, appDb.bookDao.getBook("http://example.com/test_book")!!.durChapterIndex)
 
-            assertEquals(404, request("http://127.0.0.1:$port/nonExistentEndpoint").first)
+            assertEquals(404, request("http://127.0.0.1:$port/nonExistentEndpoint", token = token).first)
         } finally {
             server.stop()
         }
@@ -135,11 +153,15 @@ class LegadoReaderCompatibilityTest {
         val server = KtorServer(port)
         server.start()
         try {
-            val (webCode, webBody) = request("http://127.0.0.1:$port/getBookshelf")
+            val token = server.sessionToken
+            val (webCode, webBody) = request("http://127.0.0.1:$port/getBookshelf", token = token)
             assertEquals(200, webCode)
             assertEquals(2, JsonParser.parseString(webBody).asJsonObject.getAsJsonArray("data").size())
 
-            val (pluginCode, pluginBody) = request("http://127.0.0.1:$port/getBookshelf?source=legado-reader")
+            val (pluginCode, pluginBody) = request(
+                "http://127.0.0.1:$port/getBookshelf?source=legado-reader",
+                token = token,
+            )
             assertEquals(200, pluginCode)
             val pluginBooks = JsonParser.parseString(pluginBody).asJsonObject.getAsJsonArray("data")
             assertEquals(1, pluginBooks.size())
@@ -150,6 +172,7 @@ class LegadoReaderCompatibilityTest {
             val (saveCode, saveBody) = request(
                 "http://127.0.0.1:$port/saveBookProgress", "POST", progress,
                 mapOf("Content-Type" to "application/json"),
+                token = token,
             )
             assertEquals(200, saveCode)
             assertTrue(JsonParser.parseString(saveBody).asJsonObject["isSuccess"].asBoolean)
@@ -161,6 +184,7 @@ class LegadoReaderCompatibilityTest {
                 "http://127.0.0.1:$port/saveBookProgress", "POST",
                 progress.replace(recent.bookUrl, "http://example.com/missing_book"),
                 mapOf("Content-Type" to "application/json"),
+                token = token,
             )
             assertTrue(!JsonParser.parseString(missingBookBody).asJsonObject["isSuccess"].asBoolean)
             assertEquals(original.durChapterIndex, appDb.bookDao.getBook(original.bookUrl)!!.durChapterIndex)

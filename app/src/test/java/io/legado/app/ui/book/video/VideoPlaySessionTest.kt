@@ -24,7 +24,11 @@ import io.legado.app.help.config.AppConfigStore
 import io.legado.app.model.VideoPlay
 import io.legado.app.model.VideoPlayState
 import io.legado.app.support.InMemoryAppDatabaseFixture
+import java.io.ByteArrayOutputStream
+import java.io.OutputStream
+import java.io.PrintStream
 import java.lang.reflect.Proxy
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -52,6 +56,7 @@ import org.koin.dsl.module
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 import splitties.init.injectAsAppCtx
 
 /**
@@ -160,7 +165,9 @@ class VideoPlaySessionTest {
         val book = videoBook().apply { name = ""; infoHtml = "<html></html>" }
         source.ruleBookInfo = BookInfoRule(name = "@js: $backgroundThreadCheck 'Video title'")
 
-        realContentRepository.loadBookInfo(source, book)
+        assertRuleRunsOffMainThread {
+            realContentRepository.loadBookInfo(source, book)
+        }
 
         assertEquals("Video title", book.name)
     }
@@ -174,7 +181,9 @@ class VideoPlaySessionTest {
             chapterUrl = "href",
         )
 
-        val chapters = realContentRepository.loadChapters(source, book)
+        val chapters = assertRuleRunsOffMainThread {
+            realContentRepository.loadChapters(source, book)
+        }
 
         assertEquals(listOf("Episode"), chapters.map { it.title })
     }
@@ -186,7 +195,11 @@ class VideoPlaySessionTest {
             url = "@js: $backgroundThreadCheck 'https://video.test/episode.m3u8'"
         )
 
-        val media = requireNotNull(realContentRepository.loadMedia(source, videoBook(), chapter))
+        val media = requireNotNull(
+            assertRuleRunsOffMainThread {
+                realContentRepository.loadMedia(source, videoBook(), chapter)
+            }
+        )
         val uri = requireNotNull(media.mediaItem.localConfiguration).uri.toString()
 
         assertTrue(uri.startsWith("https://video.test/episode.m3u8"))
@@ -202,7 +215,11 @@ class VideoPlaySessionTest {
         )
         val chapter = BookChapter(url = book.bookUrl, bookUrl = book.bookUrl, title = "Episode")
 
-        val media = requireNotNull(realContentRepository.loadMedia(source, book, chapter))
+        val media = requireNotNull(
+            assertRuleRunsOffMainThread {
+                realContentRepository.loadMedia(source, book, chapter)
+            }
+        )
 
         assertTrue(
             media.mediaItem.localConfiguration!!.uri.toString()
@@ -634,8 +651,49 @@ class VideoPlaySessionTest {
         }
     }
 
-    // 使用 JDK 类型检查真实执行线程，避免 Rhino 工作线程加载 Robolectric 的 Android 沙箱类型。
-    private val backgroundThreadCheck: String
-        get() = "if (Packages.java.lang.Thread.currentThread().getId() == " +
-            "${Looper.getMainLooper().thread.threadId()}) throw new Error('main thread');"
+    // 通过沙箱允许的 java.log 触发同步回调，在 JVM 侧校验真实执行线程而非通过 Rhino 反射访问 Thread。
+    private val backgroundThreadCheck: String = "java.log('$VIDEO_THREAD_CHECK_TAG');"
+
+    private suspend fun <T> assertRuleRunsOffMainThread(block: suspend () -> T): T {
+        val mainThreadId = Looper.getMainLooper().thread.threadId()
+        val observedThreadIds = CopyOnWriteArrayList<Long>()
+        val previous = ShadowLog.stream
+        val lineBuffer = ByteArrayOutputStream()
+        val marker = "sourceDebug: $VIDEO_THREAD_CHECK_TAG"
+        val hookStream = PrintStream(
+            object : OutputStream() {
+                @Synchronized
+                override fun write(b: Int) {
+                    if (b == '\n'.code) {
+                        val line = lineBuffer.toString(Charsets.UTF_8.name()).trimEnd('\r')
+                        lineBuffer.reset()
+                        if (line.contains(marker)) {
+                            observedThreadIds += Thread.currentThread().threadId()
+                        }
+                    } else {
+                        lineBuffer.write(b)
+                    }
+                }
+            },
+            true,
+            Charsets.UTF_8.name(),
+        )
+        ShadowLog.stream = hookStream
+        val result = try {
+            block()
+        } finally {
+            ShadowLog.stream = previous
+            hookStream.close()
+        }
+        assertTrue("JS rule should invoke thread-check hook at least once", observedThreadIds.isNotEmpty())
+        assertTrue(
+            "JS rule must run off the main thread ($mainThreadId), observed=$observedThreadIds",
+            observedThreadIds.none { it == mainThreadId },
+        )
+        return result
+    }
+
+    companion object {
+        private const val VIDEO_THREAD_CHECK_TAG = "video-rule-thread-check"
+    }
 }
